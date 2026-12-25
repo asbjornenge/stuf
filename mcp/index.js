@@ -2,21 +2,27 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
-import fs from 'fs';
-import path from 'path';
-import { fileURLToPath } from 'url';
 import { configure, initialize, getDoc, applyAndPush, connectWebSocket, getServerUrl, getDeviceToken } from './sync.js';
 import { setEncryptionKey } from './crypto.js';
 import { startPairingServer } from './pair.js';
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const CONFIG_PATH = path.join(__dirname, '.stuf-mcp.json');
+import { redeemToken, HOSTED_SERVER_URL } from './redeem.js';
+import { loadConfig, getConfigPath } from './config.js';
 
 let synced = false;
+let credentials = null;
+
+async function connect(config) {
+  credentials = config;
+  await setEncryptionKey(config.encryptionKey);
+  configure(config.serverUrl, config.deviceToken);
+  await initialize();
+  connectWebSocket(() => {});
+  synced = true;
+}
 
 const server = new McpServer({
   name: 'stuf',
-  version: '1.0.0',
+  version: '2.2.0',
   description: 'MCP server for stuf task management'
 });
 
@@ -48,11 +54,7 @@ server.tool('pair_complete', 'Complete pairing after scanning QR code', {}, asyn
 
   try {
     const config = await pairingPromise;
-    await setEncryptionKey(config.encryptionKey);
-    configure(config.serverUrl, config.deviceToken);
-    await initialize();
-    connectWebSocket(() => {});
-    synced = true;
+    await connect(config);
     pairingPromise = null;
     return { content: [{ type: 'text', text: 'Paired successfully! You can now manage tasks.' }] };
   } catch (err) {
@@ -60,10 +62,63 @@ server.tool('pair_complete', 'Complete pairing after scanning QR code', {}, asyn
   }
 });
 
+// --- Prepaid access ---
+
+server.tool('redeem', 'Redeem a prepaid stuf token. Creates a new, empty task space with this agent as its first device. No browser needed. Each token works once.', {
+  token: z.string().describe('The token you received, or the whole delivery line'),
+  server_url: z.string().url().optional().describe(`Sync server (default ${HOSTED_SERVER_URL})`)
+}, async ({ token, server_url }) => {
+  // Never replace existing credentials: they may be the only copy of a key.
+  if (credentials) {
+    return { isError: true, content: [{ type: 'text', text: 'Already paired with a stuf space. The token was not used.' }] };
+  }
+  let config;
+  try {
+    config = await redeemToken(token, server_url);
+  } catch (err) {
+    return { isError: true, content: [{ type: 'text', text: `Redeem failed: ${err.message}` }] };
+  }
+  try {
+    await connect(config);
+    // Create the shared lists once, so two devices never create them separately.
+    if (!getDoc().todos) {
+      await applyAndPush(d => {
+        d.todos = [];
+        d.tags = [];
+        d.projects = [];
+      });
+    }
+  } catch (err) {
+    return { isError: true, content: [{ type: 'text', text: `The token is redeemed and the credentials are saved, but the first sync failed: ${err.message} Do not redeem again; just use the task tools.` }] };
+  }
+  return { content: [{ type: 'text', text: `Token redeemed. You can now manage tasks.\n\nThe encryption key is stored only in ${getConfigPath()}. Back it up or connect the owner with the "invite" tool: if every copy is lost, the tasks cannot be recovered.` }] };
+});
+
+server.tool('invite', 'Create an invitation that lets the owner open this task space in the stuf app. The result contains the encryption key: give it only to the owner, over a private channel.', {}, async () => {
+  await requireSync();
+  const res = await fetch(`${getServerUrl()}/api/invite`, {
+    method: 'POST',
+    headers: { 'Authorization': `Bearer ${getDeviceToken()}` }
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    return { isError: true, content: [{ type: 'text', text: `Invite failed: ${body.error || `HTTP ${res.status}`}` }] };
+  }
+  const { inviteToken } = await res.json();
+  const invite = JSON.stringify({ url: getServerUrl(), encryptionKey: credentials.encryptionKey, inviteToken });
+  return { content: [
+    { type: 'text', text: invite },
+    { type: 'text', text: 'Works once. The owner opens https://app.stufapp.net → Settings → Sync → Join via Invite → Paste manually, and pastes the JSON above.\n\nWARNING: joining REPLACES all tasks already stored in that app. Tell the owner before they join.\n\nThe invitation contains the encryption key. Never post it publicly or send it through a marketplace.' }
+  ] };
+});
+
 // --- Task tools ---
 
-function requireSync() {
-  if (!synced) throw new Error('Not synced. Run the "pair" tool first.');
+async function requireSync() {
+  if (synced) return;
+  // Paired, but the server could not be reached (or refused) earlier.
+  if (credentials) return connect(credentials);
+  throw new Error('Not connected. Use "redeem" if you have a prepaid token, or "pair" to join an existing space.');
 }
 
 server.tool('list_tasks', 'List all tasks, optionally filtered by status or tag', {
@@ -71,7 +126,7 @@ server.tool('list_tasks', 'List all tasks, optionally filtered by status or tag'
   tag: z.string().optional().describe('Filter by tag'),
   project: z.string().optional().describe('Filter by project name')
 }, async ({ status, tag, project }) => {
-  requireSync();
+  await requireSync();
   const doc = getDoc();
   let tasks = doc.todos || [];
 
@@ -106,7 +161,7 @@ server.tool('add_task', 'Add a new task', {
   tags: z.array(z.string()).optional().describe('Tags for the task'),
   project: z.string().optional().describe('Project name')
 }, async ({ text, notes, checklist, tags, project }) => {
-  requireSync();
+  await requireSync();
   const doc = getDoc();
   let projectId = undefined;
   if (project) {
@@ -142,7 +197,7 @@ server.tool('add_task', 'Add a new task', {
 server.tool('complete_task', 'Mark a task as done', {
   text: z.string().describe('Task text (partial match)')
 }, async ({ text }) => {
-  requireSync();
+  await requireSync();
   const doc = getDoc();
   const task = (doc.todos || []).find(t => !t.completed && t.name.toLowerCase().includes(text.toLowerCase()));
   if (!task) return { content: [{ type: 'text', text: `No active task matching "${text}" found.` }] };
@@ -158,7 +213,7 @@ server.tool('complete_task', 'Mark a task as done', {
 server.tool('delete_task', 'Delete a task', {
   text: z.string().describe('Task text (partial match)')
 }, async ({ text }) => {
-  requireSync();
+  await requireSync();
   const doc = getDoc();
   const idx = (doc.todos || []).findIndex(t => t.name.toLowerCase().includes(text.toLowerCase()));
   if (idx === -1) return { content: [{ type: 'text', text: `No task matching "${text}" found.` }] };
@@ -178,7 +233,7 @@ server.tool('update_task', 'Update a task', {
   checklist: z.array(z.string()).optional().describe('New checklist items (replaces existing)'),
   tags: z.array(z.string()).optional().describe('New tags (replaces existing)')
 }, async ({ search, text, notes, checklist, tags }) => {
-  requireSync();
+  await requireSync();
   const doc = getDoc();
   const task = (doc.todos || []).find(t => t.name.toLowerCase().includes(search.toLowerCase()));
   if (!task) return { content: [{ type: 'text', text: `No task matching "${search}" found.` }] };
@@ -211,7 +266,7 @@ server.tool('check_item', 'Toggle a checklist item as completed/uncompleted', {
   task: z.string().describe('Task text (partial match)'),
   item: z.string().describe('Checklist item text (partial match)')
 }, async ({ task: taskSearch, item: itemSearch }) => {
-  requireSync();
+  await requireSync();
   const doc = getDoc();
   const task = (doc.todos || []).find(t => t.name.toLowerCase().includes(taskSearch.toLowerCase()));
   if (!task) return { content: [{ type: 'text', text: `No task matching "${taskSearch}" found.` }] };
@@ -237,7 +292,7 @@ server.tool('reorder_tasks', 'Move a task to a new position in the list', {
   search: z.string().describe('Task text to find (partial match)'),
   position: z.number().describe('New position (1-based, 1 = top)')
 }, async ({ search, position }) => {
-  requireSync();
+  await requireSync();
   const doc = getDoc();
   const tasks = (doc.todos || []).filter(t => !t.completed);
   const sorted = [...tasks].sort((a, b) => (a.order || 0) - (b.order || 0));
@@ -265,7 +320,7 @@ server.tool('snooze_task', 'Snooze a task until a specific date/time', {
   search: z.string().describe('Task text (partial match)'),
   until: z.string().describe('ISO date/time string (e.g. "2026-03-26", "2026-03-26T09:00")')
 }, async ({ search, until }) => {
-  requireSync();
+  await requireSync();
   const doc = getDoc();
   const task = (doc.todos || []).find(t => !t.completed && t.name.toLowerCase().includes(search.toLowerCase()));
   if (!task) return { content: [{ type: 'text', text: `No active task matching "${search}" found.` }] };
@@ -288,7 +343,7 @@ server.tool('set_reminder', 'Set a reminder for a task at a specific date/time',
   search: z.string().describe('Task text (partial match)'),
   at: z.string().describe('ISO date/time string for reminder (e.g. "2026-03-26T09:00")')
 }, async ({ search, at }) => {
-  requireSync();
+  await requireSync();
   const doc = getDoc();
   const task = (doc.todos || []).find(t => !t.completed && t.name.toLowerCase().includes(search.toLowerCase()));
   if (!task) return { content: [{ type: 'text', text: `No active task matching "${search}" found.` }] };
@@ -321,7 +376,7 @@ server.tool('set_reminder', 'Set a reminder for a task at a specific date/time',
 server.tool('add_tag', 'Create a new global tag', {
   name: z.string().describe('Tag name')
 }, async ({ name }) => {
-  requireSync();
+  await requireSync();
   const doc = getDoc();
   const exists = (doc.tags || []).find(t => t === name);
   if (exists) return { content: [{ type: 'text', text: `Tag "${name}" already exists.` }] };
@@ -337,7 +392,7 @@ server.tool('add_tag', 'Create a new global tag', {
 server.tool('delete_tag', 'Delete a global tag', {
   name: z.string().describe('Tag name')
 }, async ({ name }) => {
-  requireSync();
+  await requireSync();
   const doc = getDoc();
   const idx = (doc.tags || []).findIndex(t => t === name);
   if (idx === -1) return { content: [{ type: 'text', text: `Tag "${name}" not found.` }] };
@@ -352,7 +407,7 @@ server.tool('delete_tag', 'Delete a global tag', {
 server.tool('unsnooze_task', 'Remove snooze from a task', {
   search: z.string().describe('Task text (partial match)')
 }, async ({ search }) => {
-  requireSync();
+  await requireSync();
   const doc = getDoc();
   const task = (doc.todos || []).find(t => t.name.toLowerCase().includes(search.toLowerCase()));
   if (!task) return { content: [{ type: 'text', text: `No task matching "${search}" found.` }] };
@@ -371,7 +426,7 @@ server.tool('unsnooze_task', 'Remove snooze from a task', {
 server.tool('clear_reminder', 'Remove reminder from a task', {
   search: z.string().describe('Task text (partial match)')
 }, async ({ search }) => {
-  requireSync();
+  await requireSync();
   const doc = getDoc();
   const task = (doc.todos || []).find(t => t.name.toLowerCase().includes(search.toLowerCase()));
   if (!task) return { content: [{ type: 'text', text: `No task matching "${search}" found.` }] };
@@ -401,7 +456,7 @@ server.tool('clear_reminder', 'Remove reminder from a task', {
 server.tool('add_project', 'Create a new project', {
   name: z.string().describe('Project name')
 }, async ({ name }) => {
-  requireSync();
+  await requireSync();
   const doc = getDoc();
   const exists = (doc.projects || []).find(p => p.name === name);
   if (exists) return { content: [{ type: 'text', text: `Project "${name}" already exists.` }] };
@@ -417,7 +472,7 @@ server.tool('add_project', 'Create a new project', {
 server.tool('delete_project', 'Delete a project', {
   name: z.string().describe('Project name')
 }, async ({ name }) => {
-  requireSync();
+  await requireSync();
   const doc = getDoc();
   const idx = (doc.projects || []).findIndex(p => p.name === name);
   if (idx === -1) return { content: [{ type: 'text', text: `Project "${name}" not found.` }] };
@@ -433,7 +488,7 @@ server.tool('move_to_project', 'Move a task to a project (or out of a project)',
   search: z.string().describe('Task text (partial match)'),
   project: z.string().optional().describe('Project name (omit to remove from project)')
 }, async ({ search, project }) => {
-  requireSync();
+  await requireSync();
   const doc = getDoc();
   const task = (doc.todos || []).find(t => t.name.toLowerCase().includes(search.toLowerCase()));
   if (!task) return { content: [{ type: 'text', text: `No task matching "${search}" found.` }] };
@@ -461,7 +516,7 @@ server.tool('move_to_project', 'Move a task to a project (or out of a project)',
 });
 
 server.tool('upcoming', 'Show upcoming tasks (snoozed tasks with future dates)', {}, async () => {
-  requireSync();
+  await requireSync();
   const doc = getDoc();
   const now = Date.now();
   const tasks = (doc.todos || [])
@@ -480,14 +535,14 @@ server.tool('upcoming', 'Show upcoming tasks (snoozed tasks with future dates)',
 });
 
 server.tool('list_projects', 'List all projects', {}, async () => {
-  requireSync();
+  await requireSync();
   const doc = getDoc();
   const projects = (doc.projects || []).map(p => p.name).join('\n');
   return { content: [{ type: 'text', text: projects || 'No projects.' }] };
 });
 
 server.tool('list_tags', 'List all tags', {}, async () => {
-  requireSync();
+  await requireSync();
   const doc = getDoc();
   const tags = (doc.tags || []).join(', ');
   return { content: [{ type: 'text', text: tags || 'No tags.' }] };
@@ -496,26 +551,17 @@ server.tool('list_tags', 'List all tags', {}, async () => {
 // --- Start ---
 
 async function main() {
-  // Env vars override config file
-  const envUrl = process.env.STUF_SERVER_URL;
-  const envToken = process.env.STUF_DEVICE_TOKEN;
-  const envKey = process.env.STUF_ENCRYPTION_KEY;
-
-  if (envUrl && envToken && envKey) {
-    await setEncryptionKey(envKey);
-    configure(envUrl, envToken);
-    await initialize();
-    connectWebSocket(() => {});
-    synced = true;
-  } else if (fs.existsSync(CONFIG_PATH)) {
-    const config = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8'));
-    await setEncryptionKey(config.encryptionKey);
-    configure(config.serverUrl, config.deviceToken);
-    await initialize();
-    connectWebSocket(() => {});
-    synced = true;
+  // Env vars take precedence over the saved config
+  const config = loadConfig();
+  if (config) {
+    try {
+      await connect(config);
+    } catch (err) {
+      // Start anyway; the next tool call retries and reports the reason.
+      console.error('Initial sync failed:', err.message);
+    }
   }
-  // Otherwise: not synced, user must call "pair" tool
+  // Otherwise: not connected, use "redeem" or "pair"
 
   const transport = new StdioServerTransport();
   await server.connect(transport);

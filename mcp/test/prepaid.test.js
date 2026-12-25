@@ -1,0 +1,204 @@
+/**
+ * Prepaid flow end to end, with the agent as the first device: real sync
+ * server, real scripts, and the MCP server driven over stdio.
+ *
+ *   TEST_DATABASE_URL=postgresql://... npm test
+ *
+ * Use a disposable database.
+ */
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn, execFileSync } from 'node:child_process';
+import { createServer } from 'node:http';
+import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+
+const DATABASE_URL = process.env.TEST_DATABASE_URL;
+const skip = DATABASE_URL ? false : 'TEST_DATABASE_URL not set';
+const mcpDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const syncDir = path.join(mcpDir, '..', 'sync');
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'stuf-prepaid-'));
+const env = { ...process.env, DATABASE_URL, MODE: 'multi', PAYMENTS_ENABLED: 'true', STRIPE_SECRET_KEY: '', SENTRY_DSN: '' };
+
+let server, port, url;
+const clients = [];
+
+async function startSync() {
+  server = spawn('node', ['index.js'], { cwd: syncDir, env: { ...env, PORT: String(port) }, stdio: ['ignore', 'ignore', 'inherit'] });
+  for (let i = 0; i < 100; i++) {
+    try { if ((await fetch(url)).ok) return; } catch { /* not up yet */ }
+    await new Promise(r => setTimeout(r, 100));
+  }
+  throw new Error('sync server did not start');
+}
+
+function stopSync() {
+  return new Promise(resolve => { server.once('exit', resolve); server.kill(); });
+}
+
+const script = (name, ...args) =>
+  execFileSync('node', [`scripts/${name}.js`, ...args], { cwd: syncDir, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+
+const createTokens = (count, days = 365) =>
+  script('create-prepaid', '--count', String(count), '--days', String(days), '--yes').trim().split('\n');
+
+async function agent(name) {
+  const client = new Client({ name: 'test', version: '1.0.0' });
+  const transportEnv = { ...process.env, STUF_CONFIG_DIR: path.join(tmp, name) };
+  for (const k of ['STUF_SERVER_URL', 'STUF_DEVICE_TOKEN', 'STUF_ENCRYPTION_KEY']) delete transportEnv[k];
+  await client.connect(new StdioClientTransport({ command: 'node', args: [path.join(mcpDir, 'index.js')], env: transportEnv, stderr: 'ignore' }));
+  clients.push(client);
+  return {
+    async call(tool, args = {}) {
+      const r = await client.callTool({ name: tool, arguments: args });
+      return { error: Boolean(r.isError), text: r.content[0].text, all: r.content.map(c => c.text).join('\n') };
+    },
+    close: () => client.close(),
+    config: () => JSON.parse(fs.readFileSync(path.join(tmp, name, 'config.json'), 'utf8')),
+  };
+}
+
+const spaceInfo = async (token) =>
+  (await fetch(`${url}/api/space-info`, { headers: { Authorization: `Bearer ${token}` } })).json();
+
+before(async () => {
+  if (skip) return;
+  const probe = createServer().listen(0);
+  await new Promise(r => probe.once('listening', r));
+  port = probe.address().port;
+  await new Promise(r => probe.close(r));
+  url = `http://localhost:${port}`;
+  await startSync();
+});
+
+after(async () => {
+  for (const c of clients) await c.close().catch(() => {});
+  if (server) await stopSync();
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+test('scripts print clean delivery lines', { skip }, () => {
+  const lines = createTokens(3);
+  assert.equal(new Set(lines).size, 3);
+  for (const line of lines) assert.match(line, /^[0-9a-f]{64} · https:\/\/stufapp\.net\/agents$/);
+});
+
+test('agent redeems a token as first device and manages tasks', { skip }, async () => {
+  const [line] = createTokens(1, 30);
+  const a = await agent('first');
+  assert.match((await a.call('list_tasks')).text, /Not connected/);
+
+  const redeemed = await a.call('redeem', { token: line, server_url: url });
+  assert.equal(redeemed.error, false, redeemed.text);
+
+  await a.call('add_task', { text: 'Buy milk', tags: ['home'] });
+  await a.call('add_task', { text: 'Call dentist' });
+  assert.equal((await a.call('complete_task', { text: 'Buy milk' })).error, false);
+  assert.match((await a.call('list_tasks', { status: 'done' })).text, /Buy milk/);
+  const active = (await a.call('list_tasks')).text;
+  assert.match(active, /Call dentist/);
+  assert.doesNotMatch(active, /Buy milk/);
+
+  const info = await spaceInfo(a.config().deviceToken);
+  const days = (info.expiresAt - Date.now()) / 86400000;
+  assert.ok(days > 29.9 && days <= 30.01, `period starts at redemption, got ${days}`);
+
+  // Survives a restart with only the saved credentials.
+  await a.close();
+  const again = await agent('first');
+  assert.match((await again.call('list_tasks', { status: 'all' })).text, /Call dentist/);
+
+  // Existing credentials are never replaced.
+  const [other] = createTokens(1);
+  assert.equal((await again.call('redeem', { token: other, server_url: url })).error, true);
+});
+
+test('a token works once', { skip }, async () => {
+  const [line] = createTokens(1);
+  const pair = (deviceToken) => fetch(`${url}/api/pair`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ pairingToken: line.split(' ')[0], deviceToken }),
+  }).then(r => r.status);
+  const results = await Promise.all(['a', 'b', 'c', 'd'].map(pair));
+  assert.deepEqual([...results].sort(), [200, 403, 403, 403]);
+  // The winner may repeat the call, in case it never saw the response.
+  assert.equal(await pair(['a', 'b', 'c', 'd'][results.indexOf(200)]), 200);
+});
+
+test('invite carries what the app needs, and a second device can join', { skip }, async () => {
+  const [line] = createTokens(1);
+  const a = await agent('inviter');
+  await a.call('redeem', { token: line, server_url: url });
+  await a.call('add_task', { text: 'Shared task' });
+  const res = await a.call('invite');
+  assert.match(res.all, /REPLACES/);
+  const invite = JSON.parse(res.text);
+  assert.deepEqual(Object.keys(invite).sort(), ['encryptionKey', 'inviteToken', 'url']);
+
+  const deviceToken = randomUUID();
+  const paired = await fetch(`${invite.url}/api/pair/invite`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ inviteToken: invite.inviteToken, deviceToken }),
+  });
+  assert.equal(paired.status, 200);
+  fs.mkdirSync(path.join(tmp, 'second'));
+  fs.writeFileSync(path.join(tmp, 'second', 'config.json'), JSON.stringify({ serverUrl: invite.url, deviceToken, encryptionKey: invite.encryptionKey }));
+  const b = await agent('second');
+  assert.match((await b.call('list_tasks')).text, /Shared task/);
+});
+
+test('a change made while the server is down is delivered later', { skip }, async () => {
+  const [line] = createTokens(1);
+  const a = await agent('offline');
+  await a.call('redeem', { token: line, server_url: url });
+  await stopSync();
+  const failed = await a.call('add_task', { text: 'Made offline' });
+  assert.equal(failed.error, true);
+  assert.match(failed.text, /Do not repeat/);
+  await startSync();
+  await a.call('add_task', { text: 'Made online' });
+  await a.close();
+
+  const list = (await (await agent('offline')).call('list_tasks')).text;
+  assert.equal(list.match(/Made offline/g)?.length, 1, list);
+  assert.match(list, /Made online/);
+});
+
+test('revoking blocks both redeemed and unused tokens', { skip }, async () => {
+  const [used, unused] = createTokens(2);
+  const a = await agent('revoked');
+  await a.call('redeem', { token: used, server_url: url });
+
+  script('revoke-prepaid', used); // dry run
+  assert.equal((await a.call('add_task', { text: 'Still works' })).error, false);
+
+  script('revoke-prepaid', used, '--yes');
+  script('revoke-prepaid', unused, '--yes');
+  assert.match((await a.call('add_task', { text: 'Too late' })).text, /expired or access was revoked/);
+  assert.equal((await (await agent('unused')).call('redeem', { token: unused, server_url: url })).error, true);
+
+  // The MCP server still starts and explains why.
+  await a.close();
+  assert.match((await (await agent('revoked')).call('list_tasks')).text, /expired or access was revoked/);
+});
+
+test('sync stops when the period ends', { skip }, async () => {
+  const [line] = createTokens(1);
+  const a = await agent('expired');
+  await a.call('redeem', { token: line, server_url: url });
+  const { spaceId } = await spaceInfo(a.config().deviceToken);
+  execFileSync('node', ['--input-type=module', '-e', `
+    import pg from 'pg';
+    const c = new pg.Client(process.env.DATABASE_URL);
+    await c.connect();
+    await c.query('UPDATE spaces SET expires_at = 1 WHERE id = $1', ['${spaceId}']);
+    await c.end();`], { cwd: syncDir, env });
+  assert.match((await a.call('add_task', { text: 'Too late' })).text, /expired/);
+  assert.match((await a.call('invite')).text, /space_inactive/);
+  assert.equal((await spaceInfo(a.config().deviceToken)).active, false);
+});

@@ -4,6 +4,15 @@ const crypto = webcrypto;
 
 let encryptionKey = null;
 
+export function generateDeviceToken() {
+  return Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('hex');
+}
+
+// AES-256 key, base64-encoded like the keys the app exports.
+export function generateEncryptionKey() {
+  return Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64');
+}
+
 export async function setEncryptionKey(base64Key) {
   const raw = Buffer.from(base64Key, 'base64');
   encryptionKey = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);

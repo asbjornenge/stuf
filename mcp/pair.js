@@ -1,17 +1,7 @@
 import http from 'http';
-import { webcrypto } from 'crypto';
 import { exec } from 'child_process';
-import fs from 'fs';
-import path from 'path';
-import { fileURLToPath } from 'url';
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const CONFIG_PATH = path.join(__dirname, '.stuf-mcp.json');
-
-function generateDeviceToken() {
-  const bytes = webcrypto.getRandomValues(new Uint8Array(32));
-  return Array.from(bytes).map(b => b.toString(16).padStart(2, '0')).join('');
-}
+import { generateDeviceToken } from './crypto.js';
+import { saveConfig } from './config.js';
 
 function openBrowser(url) {
   const cmd = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'start' : 'xdg-open';
@@ -111,7 +101,7 @@ export function startPairingServer() {
               encryptionKey
             };
 
-            fs.writeFileSync(CONFIG_PATH, JSON.stringify(config, null, 2));
+            saveConfig(config);
 
             res.writeHead(200, { 'Content-Type': 'application/json' });
             res.end(JSON.stringify({ success: true }));

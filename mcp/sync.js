@@ -8,6 +8,8 @@ let epoch = 0;   // document generation on the server; pushes must match
 let serverUrl = null;
 let deviceToken = null;
 let ws = null;
+let unpushedFrom = null; // heads before the first change the server may lack
+let pushQueue = Promise.resolve();
 let onChangeCallback = null;
 
 export function configure(url, token) {
@@ -40,7 +42,12 @@ export async function pullChanges() {
       lastSeq = 0;
       return initialize();
     }
-    if (!res.ok) throw new Error(`Pull failed: ${res.status} ${await res.text()}`);
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(body.error === 'space_inactive'
+        ? 'The sync period has expired or access was revoked.'
+        : `Pull failed: ${body.error || `HTTP ${res.status}`}`);
+    }
     const { changes, lastSeq: cursor, hasMore, epoch: serverEpoch } = await res.json();
     if (Number.isInteger(serverEpoch) && serverEpoch !== epoch) {
       // The document was replaced (history compacted): reload from snapshot.
@@ -67,51 +74,89 @@ export async function pullSnapshot() {
     throw new Error(`Snapshot pull failed: ${res.status}`);
   }
   const { data, seq, epoch: serverEpoch } = await res.json();
-  if (Number.isInteger(serverEpoch)) epoch = serverEpoch;
+  const sameDocument = !Number.isInteger(serverEpoch) || serverEpoch === epoch;
   if (data) {
-    const decrypted = await decrypt(data);
-    doc = Automerge.load(decrypted);
+    const loaded = Automerge.load(await decrypt(data));
+    if (sameDocument) {
+      doc = Automerge.merge(loaded, doc); // keeps changes not pushed yet
+    } else {
+      doc = loaded;
+      unpushedFrom = null;
+    }
+    epoch = Number.isInteger(serverEpoch) ? serverEpoch : epoch;
     lastSeq = seq || 0;
   }
   return doc;
 }
 
-export async function pushChanges(oldDoc, newDoc) {
-  const changes = Automerge.getChanges(oldDoc, newDoc);
-  if (changes.length === 0) return;
-  // Each change carries its Automerge hash (plaintext) so the server can
-  // de-duplicate; re-sending a change is always safe.
-  const entries = await Promise.all(changes.map(async c => ({
-    data: await encrypt(Array.from(c)),
-    hash: Automerge.decodeChange(c).hash,
-  })));
-  const res = await fetch(`${serverUrl}/api/changes`, {
-    method: 'POST',
-    headers: headers(),
-    body: JSON.stringify({ changes: entries, formatVersion: 3, epoch })
-  });
-  if (res.status === 409) {
-    // Another device compacted history. Reload the new document; the
-    // caller's change was made against the old one and must be redone.
-    lastSeq = 0;
-    await initialize();
-    throw new Error('The shared document was compacted by another device. Please retry the operation.');
+// Push everything the server may lack. `unpushedFrom` is only cleared once the
+// server has stored the changes, so a failed push is retried by the next one.
+// Without that, later changes would depend on one the server never received.
+async function pushPending() {
+  if (!unpushedFrom) return;
+  const heads = Automerge.getHeads(doc);
+  const changes = Automerge.getChanges(Automerge.view(doc, unpushedFrom), doc);
+  if (changes.length > 0) {
+    // Each change carries its Automerge hash (plaintext) so the server can
+    // de-duplicate; re-sending a change is always safe.
+    const entries = await Promise.all(changes.map(async c => ({
+      data: await encrypt(c),
+      hash: Automerge.decodeChange(c).hash,
+    })));
+    const res = await fetch(`${serverUrl}/api/changes`, {
+      method: 'POST',
+      headers: headers(),
+      body: JSON.stringify({ changes: entries, formatVersion: 3, epoch })
+    });
+    if (res.status === 409) {
+      const body = await res.json().catch(() => ({}));
+      if (body.error !== 'epoch_mismatch') throw new Error(`Push failed: ${body.error || 409}`);
+      // Another device compacted history. Reload the new document; the
+      // caller's change was made against the old one and must be redone.
+      lastSeq = 0;
+      unpushedFrom = null;
+      await initialize();
+      throw new EpochChangedError();
+    }
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(body.error === 'space_inactive'
+        ? 'the sync period has expired or access was revoked'
+        : body.error || `HTTP ${res.status}`);
+    }
+    // The cursor is left alone: another device may have pushed in between,
+    // and pulling our own changes again is harmless.
   }
-  if (!res.ok) throw new Error(`Push failed: ${res.status} ${await res.text()}`);
-  const { lastSeq: newSeq } = await res.json();
-  if (newSeq !== undefined) lastSeq = newSeq;
+  // Changes made while the request was in flight are still unpushed.
+  const now = Automerge.getHeads(doc);
+  const same = now.length === heads.length && now.every(h => heads.includes(h));
+  unpushedFrom = same ? null : heads;
 }
 
-export function applyChange(changeFn) {
-  const oldDoc = doc;
-  doc = Automerge.change(doc, changeFn);
-  return { oldDoc, newDoc: doc };
+class EpochChangedError extends Error {
+  constructor() {
+    super('The shared document was compacted by another device. Please retry the operation.');
+  }
+}
+
+// One push at a time, in order.
+function push() {
+  const run = pushQueue.then(pushPending);
+  pushQueue = run.catch(() => {});
+  return run;
 }
 
 export async function applyAndPush(changeFn) {
-  const { oldDoc, newDoc } = applyChange(changeFn);
-  await pushChanges(oldDoc, newDoc);
-  return newDoc;
+  const before = Automerge.getHeads(doc);
+  doc = Automerge.change(doc, changeFn);
+  if (!unpushedFrom) unpushedFrom = before;
+  try {
+    await push();
+  } catch (err) {
+    if (err instanceof EpochChangedError) throw err;
+    throw new Error(`The change is kept in memory but has not reached the server: ${err.message}. Do not repeat it; it is sent with the next change or when the connection returns.`);
+  }
+  return doc;
 }
 
 export function connectWebSocket(onChange) {
@@ -127,6 +172,14 @@ export function connectWebSocket(onChange) {
       }
     } catch (err) {
       console.warn('WS message error:', err.message);
+    }
+  });
+  ws.on('open', async () => {
+    try {
+      await push();
+      await pullChanges();
+    } catch (err) {
+      console.warn('Sync on connect failed:', err.message);
     }
   });
   ws.on('close', () => {
