@@ -643,3 +643,19 @@ a {
     display: none;
   }
 }
+
+/* ---- Guide page (/agents) ---- */
+.guide {
+  max-width: 44rem;
+  margin: 0 auto;
+  padding: 7rem 1.5rem 4rem;
+}
+
+.guide h1 { font-size: 2.5rem; line-height: 1.2; margin-bottom: 1.5rem; }
+.guide h2 { font-size: 1.375rem; margin: 2.5rem 0 0.75rem; }
+.guide p, .guide ol { color: var(--text-secondary); margin-bottom: 1rem; }
+.guide ol { padding-left: 1.5rem; }
+.guide a { color: var(--blue); }
+.guide p code { color: var(--text); overflow-wrap: anywhere; }
+.guide .code-block { margin: 0 0 1rem; max-width: none; }
+.guide .guide-warning { color: var(--text); border-left: 3px solid var(--coral); padding-left: 1rem; }

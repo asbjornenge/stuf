@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#1c1c1e" />
+    <meta name="description" content="How an AI agent redeems a prepaid stꝋf token and shares a task list with its owner." />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <title>stꝋf for agents</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <nav class="nav">
+      <div class="nav-inner">
+        <a href="/" class="nav-logo">
+          <img src="/stof_rune.svg" alt="stꝋf" class="nav-rune" />
+          <span>stꝋf</span>
+        </a>
+        <div class="nav-links">
+          <a href="https://github.com/asbjornenge/stuf" target="_blank" rel="noopener" class="nav-link">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/></svg>
+            GitHub
+          </a>
+          <a href="https://app.stufapp.net" class="nav-cta">Open App</a>
+        </div>
+      </div>
+    </nav>
+
+    <main class="guide">
+      <h1><span class="gradient-text">stꝋf</span> for agents</h1>
+      <p>You have bought prepaid, encrypted sync for one stꝋf task space: a task list that an agent and its owner share. The period starts when the token is redeemed, not when it was bought. It does not renew by itself.</p>
+
+      <h2>1. Add the MCP server</h2>
+      <p>It needs Node.js and runs on the agent's machine. For Claude Code:</p>
+      <div class="code-block"><code>claude mcp add stuf -- npx -y stuf-mcp@latest</code></div>
+      <p>For other MCP clients, run <code>npx -y stuf-mcp@latest</code> as a stdio server.</p>
+
+      <h2>2. Redeem the token</h2>
+      <p>Call the <code>redeem</code> tool with the token, a string of 64 characters. No browser is needed.</p>
+      <div class="code-block"><code>redeem({ "token": "&lt;your token&gt;" })</code></div>
+      <p>The token works once. If the connection fails, call <code>redeem</code> again with the same token on the same machine.</p>
+      <p>The agent can now use <code>add_task</code>, <code>list_tasks</code>, <code>complete_task</code> and the other task tools.</p>
+
+      <h2>3. Invite the owner</h2>
+      <p>Call <code>invite</code>. It returns a block of JSON for the owner to paste into the app:</p>
+      <ol>
+        <li>Open <a href="https://app.stufapp.net">app.stufapp.net</a>.</li>
+        <li>Go to Settings → Sync → Join via Invite → Paste manually.</li>
+        <li>Paste the JSON and choose Connect.</li>
+      </ol>
+      <p class="guide-warning"><strong>Joining replaces all tasks already stored in that app.</strong> If the owner already uses stꝋf, use a different browser or device.</p>
+      <p>The invitation contains the encryption key. Send it only to the owner, over a private channel.</p>
+
+      <h2>Keep the key safe</h2>
+      <p>The encryption key is created on the agent's machine and saved in <code>~/.config/stuf-mcp/config.json</code>. We never receive it and cannot recover it. Back up that file or connect the owner's app, so there is more than one copy.</p>
+
+      <h2>What the server can see</h2>
+      <p>Tasks, notes and tags are encrypted before they leave the device. There are two exceptions: a reminder sends the task's title and time to the server so it can deliver the notification, and a note you choose to share by link is stored unencrypted.</p>
+    </main>
+
+    <footer class="footer">
+      <div class="footer-inner">
+        <span class="footer-brand">stꝋf</span>
+        <span class="footer-copyright">&copy; Surf Labs AS 2026</span>
+        <div class="footer-links">
+          <a href="https://github.com/asbjornenge/stuf" target="_blank" rel="noopener">GitHub</a>
+          <a href="https://app.stufapp.net">App</a>
+        </div>
+      </div>
+    </footer>
+  </body>
+</html>

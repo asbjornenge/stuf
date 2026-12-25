@@ -6,6 +6,7 @@ RUN mkdir /app
 ADD src/ /app/src
 ADD public/ /app/public
 ADD index.html /app/index.html
+ADD agents/ /app/agents
 ADD package.json /app/package.json
 ADD vite.config.js /app/vite.config.js
 ADD package-lock.json /app/package-lock.json

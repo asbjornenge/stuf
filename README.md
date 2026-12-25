@@ -52,6 +52,7 @@ Node.js/Express backend with PostgreSQL.
 | Script | Description |
 |---|---|
 | `npm start` | Start server |
+| `npm test` | Run tests (needs `TEST_DATABASE_URL`, a disposable database) |
 
 **Modes** (set via `MODE` in `.env`):
 
@@ -77,11 +78,27 @@ DATABASE_URL=postgresql://... node scripts/compact-space.js <spaceId> [--grace-d
 
 It refuses unless the latest snapshot was pushed by an up-to-date client (which reports the exact change cursor the snapshot contains). Clients whose cursor predates compacted history get `410 history_compacted` and re-bootstrap from the snapshot, so update all devices before compacting.
 
+**Prepaid spaces**
+
+A prepaid space is sold as a one-time token instead of a Stripe subscription. The period starts when the token is redeemed, and the server refuses to sync once it ends. Only the token's hash is stored, so save the output:
+
+```bash
+DATABASE_URL=postgresql://... node scripts/create-prepaid.js --count 10 --days 365 --yes > tokens.txt
+```
+
+To block a token after a refund, whether or not it has been redeemed (dry run without `--yes`):
+
+```bash
+DATABASE_URL=postgresql://... node scripts/revoke-prepaid.js <token> [--yes]
+```
+
+Both need the database migrations, which run when the server starts.
+
 ---
 
 ## landing
 
-Static marketing site built with Vite.
+Static marketing site built with Vite. `/agents` is the guide for agents with a prepaid token.
 
 | Script | Description |
 |---|---|
@@ -100,7 +117,7 @@ stuf is AI-ready via [MCP](https://modelcontextprotocol.io). Let your AI assista
 claude mcp add stuf -- npx stuf-mcp
 ```
 
-Then call the `pair` tool to connect via QR code from the stuf app.
+Then call the `pair` tool to connect via QR code from the stuf app, or `redeem` if you have a prepaid token.
 
 ### What it can do
 
