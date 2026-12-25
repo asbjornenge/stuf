@@ -1,6 +1,8 @@
 import { WebSocketServer } from 'ws';
 import { hashToken, findDevice } from './db.js';
 
+const MAX_SOCKETS_PER_DEVICE = 20;
+
 const clients = new Map(); // deviceId -> { spaceId, sockets: Set<ws> }
 
 export function setupWebSocket(server) {
@@ -22,14 +24,15 @@ export function setupWebSocket(server) {
       ws.close(4003, 'Unauthorized');
       return;
     }
-    // Close any existing connections from this device (stale from reload)
+    // One device can have several live connections: agent sessions sharing a
+    // configuration, or browser tabs. Closing the others would make them
+    // reconnect and close each other in turn, forever. Connections that are
+    // really dead are removed by the ping below; the cap is a safety net.
     const existing = clients.get(device.id);
-    if (existing && existing.sockets.size > 0) {
-      console.log(`WS closing ${existing.sockets.size} stale connection(s) for device ${device.id}`);
-      for (const old of existing.sockets) {
-        old.close(4000, 'Replaced by new connection');
-      }
-      existing.sockets.clear();
+    if (existing && existing.sockets.size >= MAX_SOCKETS_PER_DEVICE) {
+      const [oldest] = existing.sockets;
+      existing.sockets.delete(oldest);
+      oldest.close(4000, 'Too many connections from this device');
     }
 
     console.log(`WS connected: device ${device.id} space ${device.space_id}`);
@@ -71,12 +74,14 @@ export function setupWebSocket(server) {
   wss.on('close', () => clearInterval(interval));
 }
 
-// Notify devices in the same space EXCEPT the sender
+// Notify the other devices in the space. The sending device is told too when it
+// has several connections, since only one of them made the change; for that one
+// the extra pull finds nothing new.
 export function notifyClients(senderDeviceId, spaceId, lastSeq, count) {
   const message = JSON.stringify({ type: 'new_changes', lastSeq, count });
 
   for (const [deviceId, entry] of clients) {
-    if (deviceId === senderDeviceId) continue;
+    if (deviceId === senderDeviceId && entry.sockets.size < 2) continue;
     if (entry.spaceId !== spaceId) continue;
     for (const ws of entry.sockets) {
       if (ws.readyState === 1) { // OPEN

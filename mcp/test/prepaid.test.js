@@ -313,3 +313,27 @@ test('changes say which device made them, and the agent gets a name', { skip }, 
   assert.ok(task.completedAt >= start);
   assert.deepEqual({ ...task.completedBy }, { device: info.currentDeviceId, at: task.completedAt });
 });
+
+test('two sessions sharing one configuration stay connected and see each other', { skip }, async () => {
+  const [line] = createTokens(1);
+  const a = await agent('shared');
+  await a.call('redeem', { token: line, server_url: url });
+  const b = await agent('shared');
+
+  // A third connection for the same device, to watch for being thrown out.
+  const { default: WebSocket } = await import('ws');
+  const ws = new WebSocket(`${url.replace('http', 'ws')}/api/ws?token=${a.config().deviceToken}`);
+  await new Promise(r => ws.once('open', r));
+  let closed = false;
+  ws.once('close', () => { closed = true; });
+  const c = await agent('shared');
+
+  for (const [from, to, text] of [[a, b, 'From a'], [b, c, 'From b'], [c, a, 'From c']]) {
+    await from.call('add_task', { text });
+    await new Promise(r => setTimeout(r, 500));
+    assert.match((await to.call('list_tasks')).text, new RegExp(text));
+  }
+  await new Promise(r => setTimeout(r, 6000)); // longer than the reconnect delay
+  assert.equal(closed, false);
+  ws.close();
+});
