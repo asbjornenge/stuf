@@ -87,14 +87,6 @@ export async function exportEncryptionKey() {
   return uint8ToBase64(new Uint8Array(raw));
 }
 
-/**
- * Check if an encryption key exists.
- */
-export async function hasEncryptionKey() {
-  const stored = await loadRawKey();
-  return stored !== null;
-}
-
 // --- Base64 helpers (safe for large arrays) ---
 
 function uint8ToBase64(bytes) {

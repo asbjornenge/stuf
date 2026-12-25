@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import styled from 'styled-components';
 import { motion } from 'framer-motion';
-import { Tag, CircleX, Search, Plus, Check, Trash2 } from 'lucide-react';
+import { Tag, CircleX, Plus, Check, Trash2 } from 'lucide-react';
 import { colors } from '../theme';
 
 export default function TagPicker({

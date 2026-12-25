@@ -12,7 +12,6 @@ import { toPlainTask } from '../utils/task';
 
 marked.setOptions({ breaks: true, gfm: true });
 
-const expandTransition = { duration: 0.3, ease: [0.25, 0.1, 0.25, 1] };
 const floatingBarTransition = { type: 'spring', damping: 25, stiffness: 300 };
 
 function formatTimestamp(ts) {
@@ -762,41 +761,6 @@ const Timestamps = styled.div`
   font-size: 0.5625rem;
   opacity: ${props => props.$show ? 1 : 0};
   transition: opacity 0.25s ease;
-`;
-
-const NotesToolbar = styled.div`
-  overflow: hidden;
-  max-height: ${props => props.$show ? '2.75rem' : '0'};
-  opacity: ${props => props.$show ? 1 : 0};
-  transition: max-height 0.25s ease, opacity 0.2s ease;
-  flex-shrink: 0;
-  display: flex;
-  justify-content: center;
-  padding: ${props => props.$show ? '0.75rem 0 0' : '0'};
-`;
-
-const ToggleGroup = styled.div`
-  display: flex;
-  background: #333;
-  border-radius: 0.375rem;
-  padding: 0.125rem;
-`;
-
-const ToggleButton = styled.button`
-  background: ${props => props.$active ? '#555' : 'transparent'};
-  border: none;
-  color: ${props => props.$active ? '#fff' : '#888'};
-  padding: 0.25rem 0.875rem;
-  width: 4.625rem;
-  border-radius: 0.25rem;
-  cursor: pointer;
-  font-size: 0.75rem;
-  font-weight: 500;
-  transition: background 0.15s ease, color 0.15s ease;
-
-  &:hover {
-    color: #ccc;
-  }
 `;
 
 const ExpandableContent = styled.div`

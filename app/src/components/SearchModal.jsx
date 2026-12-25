@@ -81,13 +81,6 @@ export default function SearchModal({
     onClose();
   };
 
-  const isActive = (item) => {
-    if (item.type === 'view' && !activeTagFilter && !activeProjectId && activeView === item.id) return true;
-    if (item.type === 'project' && activeProjectId === item.id) return true;
-    if (item.type === 'tag' && activeTagFilter === item.id) return true;
-    return false;
-  };
-
   return (
     <Overlay onClick={onClose} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.15 }}>
       <Modal onClick={(e) => e.stopPropagation()} initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.95 }} transition={{ duration: 0.15 }}>
@@ -242,11 +235,6 @@ const ItemLabel = styled.span`
   color: white;
   font-size: 1rem;
   font-weight: 500;
-`;
-
-const CheckMark = styled.span`
-  color: #4ca6ff;
-  font-size: 1.125rem;
 `;
 
 const ContinueButton = styled.button`

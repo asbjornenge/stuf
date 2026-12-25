@@ -28,11 +28,6 @@ async function apiFetch(path, options = {}) {
   return res.json();
 }
 
-export async function registerServiceWorker() {
-  if (!('serviceWorker' in navigator)) return null;
-  return navigator.serviceWorker.register('/sw.js');
-}
-
 export async function subscribeToPush() {
   if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
     console.warn('Push not supported');

@@ -128,7 +128,6 @@ function headsEqual(a, b) {
 // --- What the server has ---
 
 export const getHeads = () => Automerge.getHeads(doc);
-export const getPushedHeads = () => _pushedHeads;
 export const needsReconcile = () => _pushedHeads === null;
 export const changeHash = (change) => Automerge.decodeChange(change).hash;
 
@@ -191,8 +190,6 @@ export const saveDocumentSnapshot = () => {
   const binary = Automerge.save(doc);
   return Array.from(binary);
 };
-
-export const getAllLocalChanges = () => Automerge.getAllChanges(doc);
 
 // Automerge 3.x magic bytes: 0x85 0x6f 0x4a 0x83
 const AUTOMERGE_MAGIC = [0x85, 0x6f, 0x4a, 0x83];

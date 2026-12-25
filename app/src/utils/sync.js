@@ -96,10 +96,6 @@ function isEpochMismatch(err) {
   return err?.status === 409 && err?.body?.error === 'epoch_mismatch';
 }
 
-export function resetLastSeq() {
-  localStorage.removeItem(SEQ_KEY);
-}
-
 export function isSyncing() {
   return _config !== null;
 }

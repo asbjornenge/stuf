@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useMemo, useRef, useCallback, useImperativeHandle, forwardRef } from 'react';
 import styled from 'styled-components';
 import { AnimatePresence, motion } from 'framer-motion';
-import { initCRDT, needsMigration, getDocument, addTask, updateTask, deleteTask, updateTaskOrder, getGlobalTags, addGlobalTag, deleteGlobalTag, getRecentTags, updateRecentTags, getProjects, addProject, deleteProject, getSettings, updateSettings, setOnPersistError } from '../utils/crdt';
+import { initCRDT, needsMigration, getDocument, addTask, updateTask, updateTaskOrder, getGlobalTags, addGlobalTag, deleteGlobalTag, getRecentTags, updateRecentTags, getProjects, addProject, deleteProject, getSettings, setOnPersistError } from '../utils/crdt';
 import { initSync, teardownSync, isSyncing, getSyncConfig } from '../utils/sync';
 import { decryptChange } from '../utils/crypto';
 import { registerReminder, cancelReminder, subscribeToPush } from '../utils/push';
@@ -90,7 +90,7 @@ export default forwardRef(function TaskList(props, ref) {
   const pushRecentTag = async (tagName) => {
     const updated = [tagName, ...recentTags.filter(t => t !== tagName)].slice(0, 3);
     setRecentTags(updated);
-    const change = await updateRecentTags(updated);
+    await updateRecentTags(updated);
 
   };
   const taskRefs = useRef({});
@@ -396,7 +396,7 @@ export default forwardRef(function TaskList(props, ref) {
         order: index
       }));
 
-      const change = await updateTaskOrder(taskUpdates);
+      await updateTaskOrder(taskUpdates);
       refreshFromDoc();
     }
     setDraggedTaskId(null);
@@ -444,25 +444,25 @@ export default forwardRef(function TaskList(props, ref) {
   };
 
   const handleAddGlobalTag = async (name) => {
-    const change = await addGlobalTag(name);
+    await addGlobalTag(name);
 
     setAvailableTags(getGlobalTags());
   };
 
   const handleDeleteGlobalTag = async (name) => {
-    const change = await deleteGlobalTag(name);
+    await deleteGlobalTag(name);
 
     setAvailableTags(getGlobalTags());
   };
 
   const handleAddProject = async (name) => {
-    const change = await addProject(name);
+    await addProject(name);
 
     setProjects(getProjects());
   };
 
   const handleDeleteProject = async (id) => {
-    const change = await deleteProject(id);
+    await deleteProject(id);
 
     setProjects(getProjects());
     setActiveProjectId(null);
@@ -507,7 +507,7 @@ export default forwardRef(function TaskList(props, ref) {
     if (activeProjectId) {
       newTask.projectId = activeProjectId;
     }
-    const change = await addTask(newTask);
+    await addTask(newTask);
     refreshFromDoc();
     // Let the task mount first, then open edit mode next frame so the animation plays
     requestAnimationFrame(() => {
