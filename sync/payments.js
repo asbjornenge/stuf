@@ -11,6 +11,7 @@ export async function createCheckoutSession(successUrl, cancelUrl) {
   const session = await stripe.checkout.sessions.create({
     mode: 'subscription',
     line_items: [{ price: STRIPE_PRICE_ID, quantity: 1 }],
+    automatic_tax: { enabled: true },
     success_url: successUrl,
     cancel_url: cancelUrl,
   });
@@ -19,9 +20,11 @@ export async function createCheckoutSession(successUrl, cancelUrl) {
 
 export async function verifyCheckoutSession(sessionId) {
   if (!stripe) throw new Error('Payments not configured');
-  const session = await stripe.checkout.sessions.retrieve(sessionId);
-  if (session.payment_status !== 'paid') return null;
-  return { customerId: session.customer, subscriptionId: session.subscription };
+  const session = await stripe.checkout.sessions.retrieve(sessionId, { expand: ['subscription'] });
+  if (session.payment_status !== 'paid' || !session.subscription) return null;
+  // An old session stays "paid" forever, also after its subscription has ended.
+  if (session.subscription.status === 'canceled') return null;
+  return { customerId: session.customer, subscriptionId: session.subscription.id };
 }
 
 export function constructWebhookEvent(body, signature) {

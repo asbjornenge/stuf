@@ -1,12 +1,12 @@
 import { Router } from 'express';
 import {
-  findSpaceByPairingToken, completePairing, hashToken,
+  findSpaceByPairingToken, completePairing, hashToken, redeemPrepaidToken, getSpace, isSpaceUsable,
   findDevice, createInvite, verifyAndConsumeInvite, addDevice,
 } from '../db.js';
 
 const router = Router();
 
-// First device pairing (using server's pairing token)
+// First device pairing, using the server's pairing token or a prepaid token
 router.post('/pair', async (req, res) => {
   const { pairingToken, deviceToken } = req.body;
 
@@ -14,12 +14,16 @@ router.post('/pair', async (req, res) => {
     return res.status(400).json({ error: 'Missing pairingToken or deviceToken' });
   }
 
+  const tokenHash = hashToken(deviceToken);
+  if (await redeemPrepaidToken(pairingToken, tokenHash)) {
+    return res.json({ status: 'paired' });
+  }
+
   const spaceId = await findSpaceByPairingToken(pairingToken);
   if (!spaceId) {
     return res.status(403).json({ error: 'Invalid or expired pairing token' });
   }
 
-  const tokenHash = hashToken(deviceToken);
   await completePairing(spaceId, tokenHash);
 
   res.json({ status: 'paired' });
@@ -32,6 +36,10 @@ router.post('/invite', async (req, res) => {
 
   const device = await findDevice(tokenHash);
   if (!device) return res.status(401).json({ error: 'Unauthorized' });
+
+  if (!isSpaceUsable(await getSpace(device.space_id))) {
+    return res.status(403).json({ error: 'space_inactive' });
+  }
 
   const inviteToken = await createInvite(device.space_id);
   res.json({ inviteToken });

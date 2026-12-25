@@ -71,14 +71,6 @@ export function setupWebSocket(server) {
   wss.on('close', () => clearInterval(interval));
 }
 
-export function getConnectedCount() {
-  let total = 0;
-  for (const { sockets } of clients.values()) {
-    total += sockets.size;
-  }
-  return { devices: clients.size, connections: total };
-}
-
 // Notify devices in the same space EXCEPT the sender
 export function notifyClients(senderDeviceId, spaceId, lastSeq, count) {
   const message = JSON.stringify({ type: 'new_changes', lastSeq, count });

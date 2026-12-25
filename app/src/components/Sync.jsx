@@ -240,6 +240,14 @@ export default function Sync({ onConnect, onRemoteChanges }) {
                 </SubscriptionBadge>
               </>
             )}
+            {!spaceInfo.subscription && spaceInfo.expiresAt && (
+              <>
+                <SpaceInfoLabel>Prepaid</SpaceInfoLabel>
+                <SubscriptionBadge status={spaceInfo.active ? 'active' : 'expired'}>
+                  {`${spaceInfo.active ? 'active until' : 'ended'} ${new Date(spaceInfo.expiresAt).toLocaleDateString()}`}
+                </SubscriptionBadge>
+              </>
+            )}
             <SpaceInfoLabel>Space</SpaceInfoLabel>
             <SpaceInfoValue>{spaceInfo.spaceId}</SpaceInfoValue>
             <SpaceInfoLabel>Format</SpaceInfoLabel>
@@ -300,6 +308,9 @@ export default function Sync({ onConnect, onRemoteChanges }) {
           {spaceInfo?.subscription && (spaceInfo.subscription.status !== 'active' ||
             (spaceInfo.subscription.currentPeriodEnd && spaceInfo.subscription.currentPeriodEnd - Date.now() < 60 * 86400000)) && (
             <ActionButton onClick={handleRenew}>Renew Subscription</ActionButton>
+          )}
+          {!spaceInfo?.subscription && spaceInfo?.expiresAt && spaceInfo.expiresAt - Date.now() < 14 * 86400000 && (
+            <ActionButton onClick={handleRenew}>Continue with Subscription</ActionButton>
           )}
           {spaceInfo?.subscription && spaceInfo.subscription.status === 'active' && !spaceInfo.subscription.cancelAtPeriodEnd && (
             <ActionButtonSecondary onClick={async () => {
@@ -528,12 +539,6 @@ const SubscriptionBadge = styled.div`
   border-radius: 0.25rem;
   color: ${p => p.status === 'active' ? '#4cd964' : p.status === 'past_due' ? '#f0ad4e' : '#ff453a'};
   background: ${p => p.status === 'active' ? 'rgba(76,217,100,0.1)' : p.status === 'past_due' ? 'rgba(240,173,78,0.1)' : 'rgba(255,69,58,0.1)'};
-`;
-
-const SubscriptionDetail = styled.div`
-  color: #666;
-  font-size: 0.75rem;
-  margin-top: 0.25rem;
 `;
 
 const DeviceRow = styled.div`

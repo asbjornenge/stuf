@@ -7,8 +7,8 @@ import webpush from 'web-push';
 import {
   initDB, getMode, getDefaultSpaceId,
   getServerConfig, setServerConfig,
-  initPairing, getConfig, getDeviceCount, getDevicesForSpace, getSpace, hashToken, findDevice, updateDeviceName, deleteDevice, getEpoch,
-  setSpaceSubscription, setSubscriptionStatus,
+  initPairing, getConfig, getDeviceCount, getDevicesForSpace, getSpace, isSpaceUsable, hashToken, findDevice, updateDeviceName, deleteDevice, getEpoch,
+  renewSpace,
   upsertSharedNote, getSharedNote,
 } from './db.js';
 import { BODY_LIMIT } from './config.js';
@@ -95,6 +95,8 @@ async function main() {
       currentDeviceId: device.id,
       devices: devices.map(d => ({ id: d.id, name: d.name, createdAt: d.created_at })),
       subscription,
+      active: isSpaceUsable(space),
+      expiresAt: space.expires_at ? space.expires_at * 1000 : null,
       formatVersion: formatVersion ? parseInt(formatVersion) : null,
       epoch,
     });
@@ -153,8 +155,9 @@ async function main() {
       const { sessionId } = req.body;
       const stripeInfo = await verifyCheckoutSession(sessionId);
       if (!stripeInfo) return res.status(402).json({ error: 'Payment not completed' });
-      await setSpaceSubscription(device.space_id, stripeInfo.customerId, stripeInfo.subscriptionId);
-      await setSubscriptionStatus(device.space_id, 'active');
+      if (!await renewSpace(device.space_id, stripeInfo.customerId, stripeInfo.subscriptionId)) {
+        return res.status(409).json({ error: 'This payment has already been used' });
+      }
       res.json({ ok: true });
     } catch (err) {
       res.status(500).json({ error: err.message });
@@ -249,7 +252,7 @@ body { background: #1c1c1e; margin: 0; font-family: 'Noto Sans', Inter, system-u
   app.get('/s/:spaceId', async (req, res) => {
     const space = await getSpace(req.params.spaceId);
     if (!space) return res.status(404).send('Space not found');
-    if (!space.active) return res.status(403).send('Space is inactive');
+    if (!isSpaceUsable(space)) return res.status(403).send('Space is inactive');
     const deviceCount = await getDeviceCount(space.id);
     res.send(infoPage(`Space active — ${deviceCount} device${deviceCount !== 1 ? 's' : ''} connected`));
   });

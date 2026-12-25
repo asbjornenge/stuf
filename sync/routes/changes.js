@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { storeChanges, getChangesSince, getLastSeq, findDevice, getSpace, storeSnapshot, getSnapshot, getConfig, setConfig, getCompactedSeq, getEpoch, rotateEpoch } from '../db.js';
+import { storeChanges, getChangesSince, getLastSeq, findDevice, getSpace, isSpaceUsable, storeSnapshot, getSnapshot, getConfig, setConfig, getCompactedSeq, getEpoch, rotateEpoch } from '../db.js';
 import { notifyClients } from '../ws.js';
 import { PULL_PAGE_MAX } from '../config.js';
 
@@ -15,7 +15,7 @@ async function requireDevice(req, res, next) {
     return res.status(401).json({ error: 'Unknown device' });
   }
   const space = await getSpace(device.space_id);
-  if (!space || !space.active) {
+  if (!isSpaceUsable(space)) {
     return res.status(403).json({ error: 'space_inactive' });
   }
   req.device = device;

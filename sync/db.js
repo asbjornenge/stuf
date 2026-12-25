@@ -97,8 +97,86 @@ export async function getSpace(spaceId) {
   return rows[0] || null;
 }
 
-export async function setSpaceActive(spaceId, active) {
-  await pool.query('UPDATE spaces SET active = $1 WHERE id = $2', [active, spaceId]);
+// Whether the space may sync right now: not cancelled or revoked, and not
+// past the end of a prepaid period.
+export function isSpaceUsable(space) {
+  if (!space || !space.active) return false;
+  return !space.expires_at || space.expires_at > Math.floor(Date.now() / 1000);
+}
+
+// --- Prepaid spaces ---
+// A prepaid space is created ahead of time and handed out as a one-time token.
+// The token can only pair the first device of its own, empty space.
+
+export async function createPrepaidSpace(days, name) {
+  const token = randomBytes(32).toString('hex');
+  const { rows } = await pool.query(
+    'INSERT INTO spaces (name, prepaid_token_hash, prepaid_days) VALUES ($1, $2, $3) RETURNING id',
+    [name || null, hashToken(token), days]
+  );
+  return { spaceId: rows[0].id, token };
+}
+
+export async function getSpaceByPrepaidToken(token) {
+  const { rows } = await pool.query(
+    'SELECT * FROM spaces WHERE prepaid_token_hash = $1', [hashToken(token)]
+  );
+  return rows[0] || null;
+}
+
+// Redeem a prepaid token: start the period and add the first device.
+// Returns the space id, or null if the token is unknown, used or revoked.
+// Repeating the call with the same device token succeeds, so a client that
+// lost the response can safely retry.
+export async function redeemPrepaidToken(token, deviceTokenHash) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows } = await client.query(
+      `UPDATE spaces
+       SET redeemed_at = extract(epoch FROM now())::integer,
+           expires_at = extract(epoch FROM now())::integer + prepaid_days * 86400
+       WHERE prepaid_token_hash = $1 AND redeemed_at IS NULL AND active
+       RETURNING id`,
+      [hashToken(token)]
+    );
+    if (rows.length === 0) {
+      await client.query('ROLLBACK');
+      const { rows: known } = await client.query(
+        `SELECT s.id FROM spaces s JOIN devices d ON d.space_id = s.id
+         WHERE s.prepaid_token_hash = $1 AND d.token_hash = $2 AND s.active`,
+        [hashToken(token), deviceTokenHash]
+      );
+      return known[0]?.id || null;
+    }
+    const spaceId = rows[0].id;
+    await client.query('INSERT INTO devices (space_id, token_hash) VALUES ($1, $2)', [spaceId, deviceTokenHash]);
+    await client.query(
+      `INSERT INTO config (space_id, key, value) VALUES ($1, 'paired', 'true')
+       ON CONFLICT (space_id, key) DO UPDATE SET value = 'true'`,
+      [spaceId]
+    );
+    await client.query('COMMIT');
+    return spaceId;
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+// Block a prepaid space, redeemed or not. Data is kept.
+export async function revokePrepaidSpace(spaceId) {
+  await pool.query(
+    "UPDATE spaces SET active = false, subscription_status = 'revoked' WHERE id = $1 AND prepaid_token_hash IS NOT NULL",
+    [spaceId]
+  );
+}
+
+// For scripts, so the process can exit.
+export async function closeDB() {
+  await pool.end();
 }
 
 // --- Config (space-scoped) ---
@@ -128,9 +206,12 @@ export async function initPairing(spaceId) {
   const isPaired = await getConfig(spaceId, 'paired');
   if (isPaired === 'true') return null;
 
-  const token = randomBytes(32).toString('hex');
-  await setConfig(spaceId, 'pairing_token', token);
-  return token;
+  // Two simultaneous requests must get the same token.
+  await pool.query(
+    "INSERT INTO config (space_id, key, value) VALUES ($1, 'pairing_token', $2) ON CONFLICT DO NOTHING",
+    [spaceId, randomBytes(32).toString('hex')]
+  );
+  return getConfig(spaceId, 'pairing_token');
 }
 
 export function hashToken(token) {
@@ -426,11 +507,71 @@ export async function markReminderSent(id) {
   await pool.query('UPDATE reminders SET sent = 1 WHERE id = $1', [id]);
 }
 
-export async function setSpaceSubscription(spaceId, customerId, subscriptionId) {
-  await pool.query(
-    'UPDATE spaces SET stripe_customer_id = $1, stripe_subscription_id = $2 WHERE id = $3',
-    [customerId, subscriptionId, spaceId]
+// Create the space a checkout paid for. Safe to repeat: the same checkout
+// always leads to the same space.
+export async function createPaidSpace(name, customerId, subscriptionId) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows } = await client.query(
+      'INSERT INTO spaces (name, stripe_customer_id, stripe_subscription_id) VALUES ($1, $2, $3) RETURNING id',
+      [name || null, customerId, subscriptionId]
+    );
+    const claim = await client.query(
+      'INSERT INTO checkout_claims (subscription_id, space_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+      [subscriptionId, rows[0].id]
+    );
+    if (claim.rowCount === 1) {
+      await client.query('COMMIT');
+      return rows[0].id;
+    }
+    await client.query('ROLLBACK');
+    return await getClaimedSpace(client, subscriptionId);
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+async function getClaimedSpace(client, subscriptionId) {
+  const { rows } = await client.query(
+    'SELECT space_id FROM checkout_claims WHERE subscription_id = $1', [subscriptionId]
   );
+  return rows[0].space_id;
+}
+
+// Move a space to the subscription a checkout created. Returns false if that
+// checkout already paid for another space. Repeating it for the same space
+// changes nothing, so an old checkout cannot reactivate a lapsed one.
+export async function renewSpace(spaceId, customerId, subscriptionId) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const claim = await client.query(
+      'INSERT INTO checkout_claims (subscription_id, space_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+      [subscriptionId, spaceId]
+    );
+    if (claim.rowCount === 0) {
+      await client.query('ROLLBACK');
+      return await getClaimedSpace(client, subscriptionId) === spaceId;
+    }
+    // The subscription takes over from any prepaid period.
+    await client.query(
+      `UPDATE spaces SET stripe_customer_id = $1, stripe_subscription_id = $2,
+         subscription_status = 'active', active = true, expires_at = NULL
+       WHERE id = $3`,
+      [customerId, subscriptionId, spaceId]
+    );
+    await client.query('COMMIT');
+    return true;
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
 }
 
 export async function getSpaceBySubscription(subscriptionId) {

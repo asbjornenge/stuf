@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { getMode, getDefaultSpaceId, getDeviceCount, createSpace, getSpace, initPairing, setSpaceSubscription } from '../db.js';
+import { getMode, getDefaultSpaceId, getDeviceCount, createSpace, getSpace, isSpaceUsable, initPairing, createPaidSpace } from '../db.js';
 import { createCheckoutSession, verifyCheckoutSession } from '../payments.js';
 
 import { PAYMENTS_ENABLED } from '../config.js';
@@ -53,13 +53,15 @@ router.post('/', async (req, res) => {
   }
 
   const { name } = req.body || {};
-  const spaceId = await createSpace(name);
+  const spaceId = stripeInfo
+    ? await createPaidSpace(name, stripeInfo.customerId, stripeInfo.subscriptionId)
+    : await createSpace(name);
 
-  if (stripeInfo) {
-    await setSpaceSubscription(spaceId, stripeInfo.customerId, stripeInfo.subscriptionId);
-  }
-
+  // null when the space already has a device, i.e. the payment is used up
   const pairingToken = await initPairing(spaceId);
+  if (!pairingToken) {
+    return res.status(409).json({ error: 'This payment has already been used' });
+  }
   res.json({ spaceId, pairingToken });
 });
 
@@ -68,10 +70,10 @@ router.get('/:spaceId', async (req, res) => {
   if (!space) {
     return res.status(404).json({ error: 'Space not found' });
   }
-  if (!space.active) {
+  if (!isSpaceUsable(space)) {
     return res.status(403).json({ error: 'Space is inactive' });
   }
-  res.json({ id: space.id, name: space.name, active: space.active });
+  res.json({ id: space.id, name: space.name, active: true });
 });
 
 export default router;
