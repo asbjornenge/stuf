@@ -42,6 +42,9 @@ function TaskListItem({
   onContextMenu,
   onFullscreen,
   onExitFullscreen,
+  addedBy,
+  completedBy,
+  showCompletedBy,
   availableTags,
   projects,
   onNavigateToTag,
@@ -110,6 +113,13 @@ function TaskListItem({
     el.style.height = Math.min(el.scrollHeight, maxHeight) + 'px';
     el.style.overflowY = el.scrollHeight > maxHeight ? 'auto' : 'hidden';
   }, [notesInput, editing, fullscreen]);
+
+  const whoLabel = addedBy && addedBy === completedBy
+    ? `Added and completed by ${addedBy}`
+    : [
+      addedBy && `Added by ${addedBy}`,
+      completedBy && `Completed by ${completedBy}`,
+    ].filter(Boolean).join(' · ');
 
   // Build task object for saving
   const buildTaskForSave = () => {
@@ -367,6 +377,7 @@ function TaskListItem({
                 {task.checklist && task.checklist.length > 0 && <TaskMetaIcon><ListCheck size="0.875rem" /></TaskMetaIcon>}
                 {task.snoozeUntil && task.snoozeUntil > Date.now() && <TaskMetaIcon><Moon size="0.75rem" /></TaskMetaIcon>}
                 {task.reminder && <TaskMetaIcon><Bell size="0.75rem" /></TaskMetaIcon>}
+                {showCompletedBy && completedBy && <CompletedBy>{completedBy}</CompletedBy>}
               </TaskName>
             )}
           </MainRow>
@@ -453,6 +464,7 @@ function TaskListItem({
                     )}
                   </AnimatePresence>
 
+                  {whoLabel && <WhoLabel>{whoLabel}</WhoLabel>}
                   <CardFooter>
                     <DateLabel>{task.projectId ? `○ ${(projects || []).find(p => p.id === task.projectId)?.name || ''}` : <><RuneIcon size="1em" style={{ marginRight: '0.25em' }} /> stꝋf</>}</DateLabel>
                     <CardIcons>
@@ -660,6 +672,7 @@ function TaskListItem({
                   )}
                 </AnimatePresence>
 
+                {whoLabel && <WhoLabel>{whoLabel}</WhoLabel>}
                 <CardFooter>
                   <DateLabel>{task.projectId ? `○ ${(projects || []).find(p => p.id === task.projectId)?.name || ''}` : <><RuneIcon size="1em" style={{ marginRight: '0.25em' }} /> stꝋf</>}</DateLabel>
                   <CardIcons>
@@ -720,6 +733,8 @@ function TaskListItem({
 
 export default React.memo(TaskListItem, (prev, next) => {
   if (prev.task !== next.task) return false;
+  if (prev.addedBy !== next.addedBy) return false;
+  if (prev.completedBy !== next.completedBy) return false;
   if (prev.editing !== next.editing) return false;
   if (prev.fullscreen !== next.fullscreen) return false;
   if (prev.dragging !== next.dragging) return false;
@@ -924,6 +939,14 @@ const DragHandle = styled.span`
   }
 `;
 
+const WhoLabel = styled.div`
+  color: #888;
+  font-size: 0.75rem;
+  margin-bottom: 0.5rem;
+  flex-shrink: 0;
+  overflow-wrap: anywhere;
+`;
+
 const CardFooter = styled.div`
   display: flex;
   justify-content: space-between;
@@ -1022,6 +1045,14 @@ const TaskMetaIcon = styled.span`
   color: #666;
   font-size: 0.75rem;
   margin-left: 0.375rem;
+`;
+
+const CompletedBy = styled.span`
+  /* On its own line; inline-block keeps the strike-through off it. */
+  display: inline-block;
+  width: 100%;
+  color: #888;
+  font-size: 0.75rem;
 `;
 
 const TagPills = styled.div`

@@ -45,6 +45,14 @@ export function toPlainTask(task) {
     plain.completedAt = task.completedAt;
   }
 
+  if (task.createdBy != null) {
+    plain.createdBy = task.createdBy;
+  }
+
+  if (task.completedBy != null) {
+    plain.completedBy = { device: task.completedBy.device, at: task.completedBy.at };
+  }
+
   if (task.snoozeUntil != null) {
     plain.snoozeUntil = task.snoozeUntil;
   }

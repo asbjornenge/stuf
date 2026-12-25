@@ -2,7 +2,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
-import { configure, initialize, getDoc, applyAndPush, connectWebSocket, disconnect, getServerUrl, getDeviceToken } from './sync.js';
+import { configure, initialize, getDoc, applyAndPush, connectWebSocket, disconnect, identify, getDeviceId, getServerUrl, getDeviceToken } from './sync.js';
 import { setEncryptionKey } from './crypto.js';
 import { startPairingServer } from './pair.js';
 import { redeemToken, extendSpace, HOSTED_SERVER_URL } from './redeem.js';
@@ -11,18 +11,26 @@ import { loadConfig, getConfigPath } from './config.js';
 let synced = false;
 let credentials = null;
 
+// What to call this device in the app, e.g. "Claude Code". Unknown until
+// the client has introduced itself.
+function clientName() {
+  const client = server.server.getClientVersion();
+  return client && (client.title || client.name);
+}
+
 async function connect(config) {
   credentials = config;
   await setEncryptionKey(config.encryptionKey);
   configure(config.serverUrl, config.deviceToken);
   await initialize();
+  await identify(clientName());
   connectWebSocket(() => {});
   synced = true;
 }
 
 const server = new McpServer({
   name: 'stuf',
-  version: '2.2.1',
+  version: '2.3.0',
   description: 'MCP server for stuf task management'
 });
 
@@ -87,7 +95,7 @@ server.tool('redeem', 'Redeem a prepaid stuf token. If this agent has no task sp
     await connect(config);
     // Create the shared lists once, so two devices never create them separately.
     if (!getDoc().todos) {
-      await applyAndPush(d => {
+      await applyAndPush('redeem', d => {
         d.todos = [];
         d.tags = [];
         d.projects = [];
@@ -177,7 +185,7 @@ server.tool('add_task', 'Add a new task', {
   const now = Date.now();
   const maxOrder = (doc.todos || []).reduce((max, t) => Math.max(max, t.order || 0), 0);
 
-  await applyAndPush(d => {
+  await applyAndPush('add_task', d => {
     // Auto-create missing tags
     if (tags?.length) {
       if (!d.tags) d.tags = [];
@@ -187,6 +195,7 @@ server.tool('add_task', 'Add a new task', {
     }
     if (!d.todos) d.todos = [];
     const task = { id: now, name: text, completed: false, created: now, updated: now, order: maxOrder + 1 };
+    if (getDeviceId() != null) task.createdBy = getDeviceId();
     if (notes) task.notes = notes;
     if (tags?.length) task.tags = tags;
     if (checklist?.length) {
@@ -207,9 +216,16 @@ server.tool('complete_task', 'Mark a task as done', {
   const task = (doc.todos || []).find(t => !t.completed && t.name.toLowerCase().includes(text.toLowerCase()));
   if (!task) return { content: [{ type: 'text', text: `No active task matching "${text}" found.` }] };
 
-  await applyAndPush(d => {
+  await applyAndPush('complete_task', d => {
     const t = d.todos.find(t => t.id === task.id);
-    if (t) t.completed = true;
+    if (!t) return;
+    const now = Date.now();
+    t.completed = true;
+    t.completedAt = now;
+    t.updated = now;
+    // Same mark as the app: who completed it, valid only for this completion.
+    if (getDeviceId() != null) t.completedBy = { device: getDeviceId(), at: now };
+    else delete t.completedBy;
   });
 
   return { content: [{ type: 'text', text: `Completed: ${task.name}` }] };
@@ -224,7 +240,7 @@ server.tool('delete_task', 'Delete a task', {
   if (idx === -1) return { content: [{ type: 'text', text: `No task matching "${text}" found.` }] };
 
   const taskName = doc.todos[idx].name;
-  await applyAndPush(d => {
+  await applyAndPush('delete_task', d => {
     d.todos.splice(idx, 1);
   });
 
@@ -244,7 +260,7 @@ server.tool('update_task', 'Update a task', {
   if (!task) return { content: [{ type: 'text', text: `No task matching "${search}" found.` }] };
 
   const now = Date.now();
-  await applyAndPush(d => {
+  await applyAndPush('update_task', d => {
     // Auto-create missing tags
     if (tags?.length) {
       if (!d.tags) d.tags = [];
@@ -281,7 +297,7 @@ server.tool('check_item', 'Toggle a checklist item as completed/uncompleted', {
   if (!checkItem) return { content: [{ type: 'text', text: `No checklist item matching "${itemSearch}" found.` }] };
 
   const newState = !checkItem.completed;
-  await applyAndPush(d => {
+  await applyAndPush('check_item', d => {
     const t = d.todos.find(t => t.id === task.id);
     if (t?.checklist) {
       const c = t.checklist.find(c => c.id === checkItem.id);
@@ -311,7 +327,7 @@ server.tool('reorder_tasks', 'Move a task to a new position in the list', {
   filtered.splice(targetIdx, 0, task);
   const updates = filtered.map((t, i) => ({ id: t.id, order: i + 1 }));
 
-  await applyAndPush(d => {
+  await applyAndPush('reorder_tasks', d => {
     for (const { id, order } of updates) {
       const t = d.todos.find(t => t.id === id);
       if (t) t.order = order;
@@ -333,7 +349,7 @@ server.tool('snooze_task', 'Snooze a task until a specific date/time', {
   const snoozeUntil = new Date(until).getTime();
   if (isNaN(snoozeUntil)) return { content: [{ type: 'text', text: `Invalid date: ${until}` }] };
 
-  await applyAndPush(d => {
+  await applyAndPush('snooze_task', d => {
     const t = d.todos.find(t => t.id === task.id);
     if (t) {
       t.snoozeUntil = snoozeUntil;
@@ -356,7 +372,7 @@ server.tool('set_reminder', 'Set a reminder for a task at a specific date/time',
   const reminder = new Date(at).getTime();
   if (isNaN(reminder)) return { content: [{ type: 'text', text: `Invalid date: ${at}` }] };
 
-  await applyAndPush(d => {
+  await applyAndPush('set_reminder', d => {
     const t = d.todos.find(t => t.id === task.id);
     if (t) {
       t.reminder = reminder;
@@ -386,7 +402,7 @@ server.tool('add_tag', 'Create a new global tag', {
   const exists = (doc.tags || []).find(t => t === name);
   if (exists) return { content: [{ type: 'text', text: `Tag "${name}" already exists.` }] };
 
-  await applyAndPush(d => {
+  await applyAndPush('add_tag', d => {
     if (!d.tags) d.tags = [];
     d.tags.push(name);
   });
@@ -402,7 +418,7 @@ server.tool('delete_tag', 'Delete a global tag', {
   const idx = (doc.tags || []).findIndex(t => t === name);
   if (idx === -1) return { content: [{ type: 'text', text: `Tag "${name}" not found.` }] };
 
-  await applyAndPush(d => {
+  await applyAndPush('delete_tag', d => {
     if (d.tags) d.tags.splice(idx, 1);
   });
 
@@ -417,7 +433,7 @@ server.tool('unsnooze_task', 'Remove snooze from a task', {
   const task = (doc.todos || []).find(t => t.name.toLowerCase().includes(search.toLowerCase()));
   if (!task) return { content: [{ type: 'text', text: `No task matching "${search}" found.` }] };
 
-  await applyAndPush(d => {
+  await applyAndPush('unsnooze_task', d => {
     const t = d.todos.find(t => t.id === task.id);
     if (t) {
       delete t.snoozeUntil;
@@ -436,7 +452,7 @@ server.tool('clear_reminder', 'Remove reminder from a task', {
   const task = (doc.todos || []).find(t => t.name.toLowerCase().includes(search.toLowerCase()));
   if (!task) return { content: [{ type: 'text', text: `No task matching "${search}" found.` }] };
 
-  await applyAndPush(d => {
+  await applyAndPush('clear_reminder', d => {
     const t = d.todos.find(t => t.id === task.id);
     if (t) {
       delete t.reminder;
@@ -466,7 +482,7 @@ server.tool('add_project', 'Create a new project', {
   const exists = (doc.projects || []).find(p => p.name === name);
   if (exists) return { content: [{ type: 'text', text: `Project "${name}" already exists.` }] };
 
-  await applyAndPush(d => {
+  await applyAndPush('add_project', d => {
     if (!d.projects) d.projects = [];
     d.projects.push({ id: Date.now(), name });
   });
@@ -482,7 +498,7 @@ server.tool('delete_project', 'Delete a project', {
   const idx = (doc.projects || []).findIndex(p => p.name === name);
   if (idx === -1) return { content: [{ type: 'text', text: `Project "${name}" not found.` }] };
 
-  await applyAndPush(d => {
+  await applyAndPush('delete_project', d => {
     if (d.projects) d.projects.splice(idx, 1);
   });
 
@@ -505,7 +521,7 @@ server.tool('move_to_project', 'Move a task to a project (or out of a project)',
     projectId = proj.id;
   }
 
-  await applyAndPush(d => {
+  await applyAndPush('move_to_project', d => {
     const t = d.todos.find(t => t.id === task.id);
     if (t) {
       if (projectId) {
@@ -571,6 +587,9 @@ async function main() {
     }
   }
   // Otherwise: not connected, use "redeem" or "pair"
+
+  // Connected before the client introduced itself: give the device a name now.
+  server.server.oninitialized = () => { if (synced) identify(clientName()); };
 
   const transport = new StdioServerTransport();
   await server.connect(transport);

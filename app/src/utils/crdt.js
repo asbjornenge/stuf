@@ -1,6 +1,7 @@
 import * as Automerge from '@automerge/automerge';
 import { openDB } from 'idb';
 import { migrateFromV1, needsMigration, createDocFromState } from './migration.js';
+import { getDeviceId } from './devices.js';
 
 export { needsMigration };
 
@@ -459,7 +460,10 @@ export const replayLocalState = async (local) => {
 // last resort, and pushes are derived from the document, not from disk.
 async function localChange(message, changeFn) {
   const oldDoc = doc;
-  doc = Automerge.change(doc, { message }, changeFn);
+  // The message is encrypted with the change. The device id makes it possible
+  // to tell from the history who did what.
+  const device = getDeviceId();
+  doc = Automerge.change(doc, { message: JSON.stringify({ op: message, ...(device != null && { device }) }) }, changeFn);
   const changes = Automerge.getChanges(oldDoc, doc);
   if (changes.length === 0) return null;
   const lastChange = changes[changes.length - 1];

@@ -21,6 +21,7 @@ import {
   mergeServerDoc, changeHash, setOnLocalChange, saveDocumentSnapshot,
   getPlainState, buildFreshDoc, replaceDocument, replayLocalState, getChangeCount,
 } from './crdt.js';
+import { rememberDevices, forgetDevices } from './devices.js';
 
 let _config = null;           // { serverUrl, deviceToken }
 let _ws = null;
@@ -69,6 +70,7 @@ export function getSyncConfig() {
 }
 
 export function saveSyncConfig(config) {
+  if (config.deviceToken !== getSyncConfig()?.deviceToken) forgetDevices(); // new identity
   _config = config;
   localStorage.setItem(CONFIG_KEY, JSON.stringify(config));
 }
@@ -78,6 +80,7 @@ export function clearSyncConfig() {
   localStorage.removeItem(CONFIG_KEY);
   localStorage.removeItem(SEQ_KEY);
   localStorage.removeItem(EPOCH_KEY);
+  forgetDevices();
 }
 
 // The epoch identifies which document generation the server holds. It only
@@ -101,7 +104,9 @@ export function isSyncing() {
 }
 
 export async function getSpaceInfo() {
-  return apiFetch('/space-info');
+  const info = await apiFetch('/space-info');
+  rememberDevices(info);
+  return info;
 }
 
 export async function updateDeviceName(name) {
@@ -676,6 +681,13 @@ export async function initSync(onRemoteChanges, onSyncError) {
     });
   } catch {
     // Non-fatal — space may already have correct version
+  }
+
+  // Learn our device id before any change is made here, and the others' names.
+  try {
+    await getSpaceInfo();
+  } catch (err) {
+    console.warn('space-info:', err.message);
   }
 
   try {

@@ -7,6 +7,7 @@ let lastSeq = 0;
 let epoch = 0;   // document generation on the server; pushes must match
 let serverUrl = null;
 let deviceToken = null;
+let deviceId = null;
 let ws = null;
 let reconnectTimer = null;
 let disconnected = false;
@@ -148,9 +149,29 @@ function push() {
   return run;
 }
 
-export async function applyAndPush(changeFn) {
+// Learn which device we are, so changes can say who made them, and give the
+// device a name if it has none. Not essential, so failures are only logged.
+export async function identify(name) {
+  try {
+    const res = await fetch(`${serverUrl}/api/space-info`, { headers: headers() });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const { currentDeviceId, devices } = await res.json();
+    deviceId = currentDeviceId;
+    if (!name || devices.find(d => d.id === deviceId)?.name) return;
+    await fetch(`${serverUrl}/api/device/name`, { method: 'PUT', headers: headers(), body: JSON.stringify({ name }) });
+  } catch (err) {
+    console.warn('Could not identify device:', err.message);
+  }
+}
+
+export function getDeviceId() { return deviceId; }
+
+// `op` names the operation. It is stored, encrypted, in the change itself
+// together with the device id, in the same form as the app does.
+export async function applyAndPush(op, changeFn) {
   const before = Automerge.getHeads(doc);
-  doc = Automerge.change(doc, changeFn);
+  const message = JSON.stringify({ op, ...(deviceId != null && { device: deviceId }) });
+  doc = Automerge.change(doc, { message }, changeFn);
   if (!unpushedFrom) unpushedFrom = before;
   try {
     await push();

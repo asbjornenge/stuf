@@ -288,3 +288,28 @@ test('the process ends when the client disconnects, after finishing its work', {
   clearTimeout(timer);
   assert.match((await (await agent('exit')).call('list_tasks')).text, /Last words/);
 });
+
+test('changes say which device made them, and the agent gets a name', { skip }, async () => {
+  const [line] = createTokens(1);
+  const a = await agent('marks');
+  await a.call('redeem', { token: line, server_url: url });
+  await a.call('add_task', { text: 'Marked' });
+  const start = Date.now();
+  await a.call('complete_task', { text: 'Marked' });
+
+  const { deviceToken, encryptionKey } = a.config();
+  const info = await spaceInfo(deviceToken);
+  assert.equal(info.devices[0].name, 'test');
+
+  const { changes } = await (await fetch(`${url}/api/changes?since=0`, { headers: { Authorization: `Bearer ${deviceToken}` } })).json();
+  const { setEncryptionKey, decrypt } = await import('../crypto.js');
+  const Automerge = await import('@automerge/automerge');
+  await setEncryptionKey(encryptionKey);
+  const raw = await Promise.all(changes.map(c => decrypt(c.data)));
+  const messages = raw.map(c => JSON.parse(Automerge.decodeChange(c).message));
+  assert.deepEqual(messages, ['redeem', 'add_task', 'complete_task'].map(op => ({ op, device: info.currentDeviceId })));
+  const [task] = Automerge.applyChanges(Automerge.init(), raw)[0].todos;
+  assert.equal(task.createdBy, info.currentDeviceId);
+  assert.ok(task.completedAt >= start);
+  assert.deepEqual({ ...task.completedBy }, { device: info.currentDeviceId, at: task.completedAt });
+});

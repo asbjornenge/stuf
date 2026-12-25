@@ -2,10 +2,11 @@ import React, { useEffect, useState, useMemo, useRef, useCallback, useImperative
 import styled from 'styled-components';
 import { AnimatePresence, motion } from 'framer-motion';
 import { initCRDT, needsMigration, getDocument, addTask, updateTask, updateTaskOrder, getGlobalTags, addGlobalTag, deleteGlobalTag, getRecentTags, updateRecentTags, getProjects, addProject, deleteProject, getSettings, setOnPersistError } from '../utils/crdt';
-import { initSync, teardownSync, isSyncing, getSyncConfig } from '../utils/sync';
+import { initSync, teardownSync, isSyncing, getSyncConfig, getSpaceInfo } from '../utils/sync';
 import { decryptChange } from '../utils/crypto';
 import { registerReminder, cancelReminder, subscribeToPush } from '../utils/push';
 import { toPlainTask } from '../utils/task';
+import { getDeviceId, isKnownDevice, devicesInTask, setOnDevicesChange, addedByName, completedByName } from '../utils/devices';
 import { useDoubleTap } from '../utils/useDoubleTap';
 import Sync from './Sync';
 import Settings from './Settings';
@@ -245,6 +246,24 @@ export default forwardRef(function TaskList(props, ref) {
     setProjects(getProjects());
     setSettings(getSettings());
   }, []);
+
+  // Re-render when device names arrive or change.
+  const [, setDevicesVersion] = useState(0);
+  useEffect(() => {
+    setOnDevicesChange(() => setDevicesVersion(v => v + 1));
+    return () => setOnDevicesChange(null);
+  }, []);
+
+  // A task from a device we have no name for: it was paired after we last
+  // looked. Ask once per device.
+  const askedDevices = useRef(new Set());
+  useEffect(() => {
+    if (!isSyncing()) return;
+    const unknown = tasks.flatMap(devicesInTask).filter(id => !isKnownDevice(id) && !askedDevices.current.has(id));
+    if (unknown.length === 0) return;
+    unknown.forEach(id => askedDevices.current.add(id));
+    getSpaceInfo().catch(err => console.warn('space-info:', err.message));
+  }, [tasks]);
 
   const handleSyncError = useCallback((context, message) => {
     showToast(`Sync failed: ${message}`, 'error', 6000);
@@ -504,6 +523,7 @@ export default forwardRef(function TaskList(props, ref) {
     addButtonArrivedRef.current = true;
     const now = Date.now();
     const newTask = { id: now, name: '', completed: false, created: now, updated: now };
+    if (getDeviceId() != null) newTask.createdBy = getDeviceId();
     if (activeProjectId) {
       newTask.projectId = activeProjectId;
     }
@@ -574,8 +594,10 @@ export default forwardRef(function TaskList(props, ref) {
       updatedTask.updated = Date.now();
       if (nowCompleted) {
         updatedTask.completedAt = Date.now();
+        updatedTask.completedBy = getDeviceId() != null ? { device: getDeviceId(), at: updatedTask.completedAt } : undefined;
       } else {
         updatedTask.completedAt = undefined;
+        updatedTask.completedBy = undefined;
       }
       await updateTask(id, updatedTask);
       refreshFromDoc();
@@ -823,6 +845,9 @@ export default forwardRef(function TaskList(props, ref) {
                     <TaskListItem
                       key={task.id}
                       task={task}
+                      addedBy={addedByName(task)}
+                      completedBy={completedByName(task)}
+                      showCompletedBy={activeView === 'log'}
                       editing={editingTaskId === task.id}
                       fullscreen={fullscreenTaskId === task.id}
                       dragging={draggedTaskId === task.id}
@@ -859,6 +884,8 @@ export default forwardRef(function TaskList(props, ref) {
                   <TaskListItem
                     key={task.id}
                     task={task}
+                    addedBy={addedByName(task)}
+                    completedBy={completedByName(task)}
                     editing={editingTaskId === task.id}
                     fullscreen={fullscreenTaskId === task.id}
                     dragging={draggedTaskId === task.id}
