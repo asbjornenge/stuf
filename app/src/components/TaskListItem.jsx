@@ -377,10 +377,10 @@ function TaskListItem({
                 {task.checklist && task.checklist.length > 0 && <TaskMetaIcon><ListCheck size="0.875rem" /></TaskMetaIcon>}
                 {task.snoozeUntil && task.snoozeUntil > Date.now() && <TaskMetaIcon><Moon size="0.75rem" /></TaskMetaIcon>}
                 {task.reminder && <TaskMetaIcon><Bell size="0.75rem" /></TaskMetaIcon>}
-                {showCompletedBy && completedBy && <CompletedBy>{completedBy}</CompletedBy>}
               </TaskName>
             )}
           </MainRow>
+          {showCompletedBy && completedBy && !isActive && <CompletedBy>{completedBy}</CompletedBy>}
 
           <AnimatePresence initial={false}>
             {editing && !fullscreen && (
@@ -464,7 +464,6 @@ function TaskListItem({
                     )}
                   </AnimatePresence>
 
-                  {whoLabel && <WhoLabel>{whoLabel}</WhoLabel>}
                   <CardFooter>
                     <DateLabel>{task.projectId ? `○ ${(projects || []).find(p => p.id === task.projectId)?.name || ''}` : <><RuneIcon size="1em" style={{ marginRight: '0.25em' }} /> stꝋf</>}</DateLabel>
                     <CardIcons>
@@ -477,6 +476,7 @@ function TaskListItem({
                       </IconButton>
                     </CardIcons>
                   </CardFooter>
+                  {whoLabel && <WhoLabel>{whoLabel}</WhoLabel>}
                 </ExpandableContent>
               </motion.div>
             )}
@@ -672,7 +672,6 @@ function TaskListItem({
                   )}
                 </AnimatePresence>
 
-                {whoLabel && <WhoLabel>{whoLabel}</WhoLabel>}
                 <CardFooter>
                   <DateLabel>{task.projectId ? `○ ${(projects || []).find(p => p.id === task.projectId)?.name || ''}` : <><RuneIcon size="1em" style={{ marginRight: '0.25em' }} /> stꝋf</>}</DateLabel>
                   <CardIcons>
@@ -693,6 +692,7 @@ function TaskListItem({
                     </IconButton>
                   </CardIcons>
                 </CardFooter>
+                {whoLabel && <WhoLabel>{whoLabel}</WhoLabel>}
                 {shareToast && <ShareToast>Link copied to clipboard</ShareToast>}
               </ExpandableContent>
             </motion.div>
@@ -939,12 +939,18 @@ const DragHandle = styled.span`
   }
 `;
 
-const WhoLabel = styled.div`
-  color: #888;
-  font-size: 0.75rem;
-  margin-bottom: 0.5rem;
-  flex-shrink: 0;
+const whoText = css`
+  color: #777;
+  font-size: 0.6875rem;
+  font-style: italic;
+  line-height: 1.2;
   overflow-wrap: anywhere;
+`;
+
+const WhoLabel = styled.div`
+  ${whoText}
+  margin: 0.375rem 0 0 0.25rem;
+  flex-shrink: 0;
 `;
 
 const CardFooter = styled.div`
@@ -988,6 +994,7 @@ const IconButton = styled.button`
 `;
 
 const Checkbox = styled.input`
+  margin-left: 4px;
   margin-right: 0.625rem;
   width: 0.9rem;
   height: 0.9rem;
@@ -1047,12 +1054,11 @@ const TaskMetaIcon = styled.span`
   margin-left: 0.375rem;
 `;
 
-const CompletedBy = styled.span`
-  /* On its own line; inline-block keeps the strike-through off it. */
-  display: inline-block;
-  width: 100%;
-  color: #888;
-  font-size: 0.75rem;
+const CompletedBy = styled.div`
+  ${whoText}
+  /* Lines up with the task name: checkbox width + its margins. */
+  margin-left: calc(4px + 0.9rem + 0.625rem);
+  margin-top: -0.0625rem;
 `;
 
 const TagPills = styled.div`
