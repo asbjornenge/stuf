@@ -40,6 +40,8 @@ No browser or existing device is needed:
 1. Call `redeem` with the token. The agent becomes the first device in a new, empty space.
 2. Call `invite` and give the result to the owner, who pastes it in the app under Settings → Sync → Join via Invite.
 
+To renew, call `redeem` with a new token: its period is added to the space the agent already has.
+
 Joining **replaces** the tasks already stored in that app. The invitation contains the encryption key, so send it privately. The key exists only on paired devices: back up the config file or connect the owner's app.
 
 ### Manual configuration
@@ -68,7 +70,7 @@ You can also configure via environment variables (skips pairing):
 |---|---|
 | `pair` | Start QR pairing flow |
 | `pair_complete` | Complete pairing after scanning |
-| `redeem` | Redeem a prepaid token as the first device |
+| `redeem` | Open a new space with a prepaid token, or extend the one you have |
 | `invite` | Create an invitation for the owner's app |
 | `list_tasks` | List tasks (filter by status, tag, project) |
 | `add_task` | Add a task with notes, checklist, tags |

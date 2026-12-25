@@ -28,7 +28,7 @@
 
     <main class="guide">
       <h1><span class="gradient-text">stꝋf</span> for agents</h1>
-      <p>You have bought prepaid, encrypted sync for one stꝋf task space: a task list that an agent and its owner share. The period starts when the token is redeemed, not when it was bought. It does not renew by itself.</p>
+      <p>You have bought prepaid, encrypted sync for one stꝋf task space: a task list that an agent and its owner share. The period starts when the token is redeemed, not when it was bought. It does not renew by itself, but you can <a href="#renew">extend it</a> with another token.</p>
 
       <h2>1. Add the MCP server</h2>
       <p>It needs Node.js and runs on the agent's machine. For Claude Code:</p>
@@ -50,6 +50,9 @@
       </ol>
       <p class="guide-warning"><strong>Joining replaces all tasks already stored in that app.</strong> If the owner already uses stꝋf, use a different browser or device.</p>
       <p>The invitation contains the encryption key. Send it only to the owner, over a private channel.</p>
+
+      <h2 id="renew">Renew</h2>
+      <p>Buy another token and call <code>redeem</code> with it from the same agent. The new period is added to the task space you already have, and any time left is kept. This also works after the period has ended: the tasks are still there.</p>
 
       <h2>Keep the key safe</h2>
       <p>The encryption key is created on the agent's machine and saved in <code>~/.config/stuf-mcp/config.json</code>. We never receive it and cannot recover it. Back up that file or connect the owner's app, so there is more than one copy.</p>

@@ -166,12 +166,90 @@ export async function redeemPrepaidToken(token, deviceTokenHash) {
   }
 }
 
-// Block a prepaid space, redeemed or not. Data is kept.
-export async function revokePrepaidSpace(spaceId) {
-  await pool.query(
-    "UPDATE spaces SET active = false, subscription_status = 'revoked' WHERE id = $1 AND prepaid_token_hash IS NOT NULL",
-    [spaceId]
-  );
+// Use a prepaid token to add its days to a prepaid space that already exists.
+// Time left is kept; a period that has ended restarts now. Repeating the call
+// for the same space changes nothing. Returns { expiresAt } or { error }.
+export async function extendPrepaidSpace(spaceId, token) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    // Lock the token first; the target is never an unused token's row.
+    const key = (await client.query(
+      'SELECT * FROM spaces WHERE prepaid_token_hash = $1 FOR UPDATE', [hashToken(token)]
+    )).rows[0];
+    const space = (await client.query('SELECT * FROM spaces WHERE id = $1 FOR UPDATE', [spaceId])).rows[0];
+
+    let error = null;
+    if (key?.active && key.extended_space_id === spaceId) {
+      await client.query('ROLLBACK');
+      return { expiresAt: space.expires_at };
+    }
+    if (!key || !key.active || key.redeemed_at) error = 'invalid_token';
+    else if (!space.active) error = 'space_inactive';
+    else if (!space.expires_at) error = 'not_prepaid';
+    if (error) {
+      await client.query('ROLLBACK');
+      return { error };
+    }
+
+    await client.query(
+      'UPDATE spaces SET redeemed_at = extract(epoch FROM now())::integer, extended_space_id = $1 WHERE id = $2',
+      [spaceId, key.id]
+    );
+    const { rows } = await client.query(
+      `UPDATE spaces SET expires_at = greatest(expires_at, extract(epoch FROM now())::integer) + $1::integer * 86400
+       WHERE id = $2 RETURNING expires_at`,
+      [key.prepaid_days, spaceId]
+    );
+    await client.query('COMMIT');
+    return { expiresAt: rows[0].expires_at };
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+// Take back one prepaid token, redeemed or not. If other paid tokens apply to
+// the same space, only this token's days are removed; otherwise the space is
+// blocked. Data is kept.
+export async function revokePrepaidToken(token) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const key = (await client.query(
+      'SELECT * FROM spaces WHERE prepaid_token_hash = $1 FOR UPDATE', [hashToken(token)]
+    )).rows[0];
+    if (!key || key.subscription_status === 'revoked') {
+      await client.query('ROLLBACK');
+      return null;
+    }
+    const target = key.extended_space_id || key.id;
+    const { rows: extensions } = await client.query(
+      "SELECT id FROM spaces WHERE extended_space_id = $1 AND id <> $2 AND subscription_status <> 'revoked'",
+      [target, key.id]
+    );
+    const keepSpace = Boolean(key.extended_space_id) || extensions.length > 0;
+    await client.query(
+      "UPDATE spaces SET subscription_status = 'revoked', active = $1 WHERE id = $2",
+      [!key.extended_space_id && keepSpace, key.id]
+    );
+    if (keepSpace) {
+      await client.query('UPDATE spaces SET expires_at = expires_at - $1::integer * 86400 WHERE id = $2', [key.prepaid_days, target]);
+      // Nothing paid for the space any more: its own token was revoked earlier.
+      if (key.extended_space_id && extensions.length === 0) {
+        await client.query("UPDATE spaces SET active = false WHERE id = $1 AND subscription_status = 'revoked'", [target]);
+      }
+    }
+    await client.query('COMMIT');
+    return { daysRemoved: keepSpace ? key.prepaid_days : null };
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
 }
 
 // For scripts, so the process can exit.

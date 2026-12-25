@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { configure, initialize, getDoc, applyAndPush, connectWebSocket, getServerUrl, getDeviceToken } from './sync.js';
 import { setEncryptionKey } from './crypto.js';
 import { startPairingServer } from './pair.js';
-import { redeemToken, HOSTED_SERVER_URL } from './redeem.js';
+import { redeemToken, extendSpace, HOSTED_SERVER_URL } from './redeem.js';
 import { loadConfig, getConfigPath } from './config.js';
 
 let synced = false;
@@ -64,13 +64,18 @@ server.tool('pair_complete', 'Complete pairing after scanning QR code', {}, asyn
 
 // --- Prepaid access ---
 
-server.tool('redeem', 'Redeem a prepaid stuf token. Creates a new, empty task space with this agent as its first device. No browser needed. Each token works once.', {
+server.tool('redeem', 'Redeem a prepaid stuf token. If this agent has no task space, it creates a new, empty one with the agent as its first device. If the agent already has a prepaid space, the token extends it, also after it has expired. No browser needed. Each token works once.', {
   token: z.string().describe('The token you received, or the whole delivery line'),
-  server_url: z.string().url().optional().describe(`Sync server (default ${HOSTED_SERVER_URL})`)
+  server_url: z.string().url().optional().describe(`Sync server for a new space (default ${HOSTED_SERVER_URL})`)
 }, async ({ token, server_url }) => {
   // Never replace existing credentials: they may be the only copy of a key.
   if (credentials) {
-    return { isError: true, content: [{ type: 'text', text: 'Already paired with a stuf space. The token was not used.' }] };
+    try {
+      const until = await extendSpace(token, credentials);
+      return { content: [{ type: 'text', text: `Your existing task space is extended and now lasts until ${until.toISOString().slice(0, 10)}.` }] };
+    } catch (err) {
+      return { isError: true, content: [{ type: 'text', text: `This agent already has a stuf space, and extending it failed: ${err.message}. If the connection was lost, calling redeem again with the same token is safe.` }] };
+    }
   }
   let config;
   try {

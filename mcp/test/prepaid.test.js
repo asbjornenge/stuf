@@ -66,6 +66,19 @@ async function agent(name) {
 const spaceInfo = async (token) =>
   (await fetch(`${url}/api/space-info`, { headers: { Authorization: `Bearer ${token}` } })).json();
 
+const daysLeft = async (a) => ((await spaceInfo(a.config().deviceToken)).expiresAt - Date.now()) / 86400000;
+const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 0.1, `expected about ${expected} days, got ${actual}`);
+
+async function expire(a) {
+  const { spaceId } = await spaceInfo(a.config().deviceToken);
+  execFileSync('node', ['--input-type=module', '-e', `
+    import pg from 'pg';
+    const c = new pg.Client(process.env.DATABASE_URL);
+    await c.connect();
+    await c.query('UPDATE spaces SET expires_at = 1 WHERE id = $1', ['${spaceId}']);
+    await c.end();`], { cwd: syncDir, env });
+}
+
 before(async () => {
   if (skip) return;
   const probe = createServer().listen(0);
@@ -112,10 +125,6 @@ test('agent redeems a token as first device and manages tasks', { skip }, async 
   await a.close();
   const again = await agent('first');
   assert.match((await again.call('list_tasks', { status: 'all' })).text, /Call dentist/);
-
-  // Existing credentials are never replaced.
-  const [other] = createTokens(1);
-  assert.equal((await again.call('redeem', { token: other, server_url: url })).error, true);
 });
 
 test('a token works once', { skip }, async () => {
@@ -191,14 +200,67 @@ test('sync stops when the period ends', { skip }, async () => {
   const [line] = createTokens(1);
   const a = await agent('expired');
   await a.call('redeem', { token: line, server_url: url });
-  const { spaceId } = await spaceInfo(a.config().deviceToken);
-  execFileSync('node', ['--input-type=module', '-e', `
-    import pg from 'pg';
-    const c = new pg.Client(process.env.DATABASE_URL);
-    await c.connect();
-    await c.query('UPDATE spaces SET expires_at = 1 WHERE id = $1', ['${spaceId}']);
-    await c.end();`], { cwd: syncDir, env });
+  await expire(a);
   assert.match((await a.call('add_task', { text: 'Too late' })).text, /expired/);
   assert.match((await a.call('invite')).text, /space_inactive/);
   assert.equal((await spaceInfo(a.config().deviceToken)).active, false);
+});
+
+test('a second token extends the space the agent already has', { skip }, async () => {
+  const [first] = createTokens(1, 30);
+  const [second, third] = createTokens(2, 365);
+  const a = await agent('renewer');
+  await a.call('redeem', { token: first, server_url: url });
+  await a.call('add_task', { text: 'Kept' });
+  const before = a.config();
+
+  assert.equal((await a.call('redeem', { token: second })).error, false);
+  near(await daysLeft(a), 395);
+  assert.equal((await a.call('redeem', { token: second })).error, false); // retry
+  near(await daysLeft(a), 395);
+  assert.deepEqual(a.config(), before);
+
+  // The used token opens nothing, neither for this agent nor for another.
+  const b = await agent('other');
+  assert.equal((await b.call('redeem', { token: second, server_url: url })).error, true);
+  assert.equal((await b.call('redeem', { token: createTokens(1)[0], server_url: url })).error, false);
+  assert.equal((await b.call('redeem', { token: second })).error, true);
+
+  // After the period has ended, also from a fresh start.
+  await expire(a);
+  await a.close();
+  const again = await agent('renewer');
+  assert.match((await again.call('list_tasks')).text, /expired/);
+  assert.equal((await again.call('redeem', { token: third })).error, false);
+  near(await daysLeft(again), 365);
+  assert.match((await again.call('list_tasks')).text, /Kept/);
+});
+
+test('one token used from two spaces at once extends only one', { skip }, async () => {
+  const [t1, t2, shared] = createTokens(3, 10);
+  const a = await agent('race-a');
+  const b = await agent('race-b');
+  await a.call('redeem', { token: t1, server_url: url });
+  await b.call('redeem', { token: t2, server_url: url });
+  await Promise.all([a.call('redeem', { token: shared }), b.call('redeem', { token: shared })]);
+  near(await daysLeft(a) + await daysLeft(b), 30);
+});
+
+test('refunding one of several tokens removes only its days', { skip }, async () => {
+  const [first] = createTokens(1, 30);
+  const [second, third] = createTokens(2, 100);
+  const a = await agent('refund');
+  await a.call('redeem', { token: first, server_url: url });
+  await a.call('redeem', { token: second });
+  await a.call('redeem', { token: third });
+  near(await daysLeft(a), 230);
+
+  script('revoke-prepaid', second, '--yes');
+  script('revoke-prepaid', second, '--yes'); // no effect the second time
+  near(await daysLeft(a), 130);
+  script('revoke-prepaid', first, '--yes'); // the token that opened the space
+  near(await daysLeft(a), 100);
+  assert.equal((await a.call('add_task', { text: 'Still paid for' })).error, false);
+  script('revoke-prepaid', third, '--yes');
+  assert.match((await a.call('add_task', { text: 'Too late' })).text, /expired or access was revoked/);
 });

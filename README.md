@@ -86,7 +86,9 @@ A prepaid space is sold as a one-time token instead of a Stripe subscription. Th
 DATABASE_URL=postgresql://... node scripts/create-prepaid.js --count 10 --days 365 --yes > tokens.txt
 ```
 
-To block a token after a refund, whether or not it has been redeemed (dry run without `--yes`):
+A token opens a new space, or extends the prepaid space the agent already has.
+
+To take back a token after a refund, whether or not it has been redeemed (dry run without `--yes`). If other tokens have paid for the same space, only this token's days are removed:
 
 ```bash
 DATABASE_URL=postgresql://... node scripts/revoke-prepaid.js <token> [--yes]
