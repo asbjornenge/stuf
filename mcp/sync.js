@@ -8,6 +8,8 @@ let epoch = 0;   // document generation on the server; pushes must match
 let serverUrl = null;
 let deviceToken = null;
 let ws = null;
+let reconnectTimer = null;
+let disconnected = false;
 let unpushedFrom = null; // heads before the first change the server may lack
 let pushQueue = Promise.resolve();
 let onChangeCallback = null;
@@ -159,7 +161,16 @@ export async function applyAndPush(changeFn) {
   return doc;
 }
 
+// Stop listening for changes, for good. The socket and its reconnect timer are
+// what keep the process alive; requests in progress still finish.
+export function disconnect() {
+  disconnected = true;
+  clearTimeout(reconnectTimer);
+  ws?.terminate();
+}
+
 export function connectWebSocket(onChange) {
+  if (disconnected) return;
   onChangeCallback = onChange;
   const wsUrl = serverUrl.replace(/^http/, 'ws') + `/api/ws?token=${deviceToken}`;
   ws = new WebSocket(wsUrl);
@@ -183,7 +194,7 @@ export function connectWebSocket(onChange) {
     }
   });
   ws.on('close', () => {
-    setTimeout(() => connectWebSocket(onChange), 5000);
+    if (!disconnected) reconnectTimer = setTimeout(() => connectWebSocket(onChange), 5000);
   });
   ws.on('error', (err) => {
     console.warn('WS error:', err.message);

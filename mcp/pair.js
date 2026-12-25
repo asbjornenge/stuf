@@ -122,6 +122,7 @@ export function startPairingServer() {
       res.end();
     });
 
+    server.unref(); // must not outlive the MCP client
     server.listen(0, () => {
       const port = server.address().port;
       const url = `http://localhost:${port}`;

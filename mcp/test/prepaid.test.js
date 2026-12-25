@@ -264,3 +264,27 @@ test('refunding one of several tokens removes only its days', { skip }, async ()
   script('revoke-prepaid', third, '--yes');
   assert.match((await a.call('add_task', { text: 'Too late' })).text, /expired or access was revoked/);
 });
+
+test('the process ends when the client disconnects, after finishing its work', { skip }, async () => {
+  const [line] = createTokens(1);
+  const a = await agent('exit');
+  await a.call('redeem', { token: line, server_url: url });
+  await a.close();
+
+  const child = spawn('node', [path.join(mcpDir, 'index.js')], {
+    env: { ...process.env, STUF_CONFIG_DIR: path.join(tmp, 'exit') }, stdio: ['pipe', 'pipe', 'ignore'],
+  });
+  const exited = new Promise(resolve => child.once('exit', code => resolve(code)));
+  const send = (msg) => child.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...msg }) + '\n');
+  send({ id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 't', version: '1' } } });
+  await new Promise(r => child.stdout.once('data', r));
+  child.stdout.resume();
+  send({ method: 'notifications/initialized' });
+  send({ id: 2, method: 'tools/call', params: { name: 'add_task', arguments: { text: 'Last words' } } });
+  child.stdin.end();
+
+  const timer = setTimeout(() => child.kill('SIGKILL'), 10000);
+  assert.equal(await exited, 0, 'process did not end by itself');
+  clearTimeout(timer);
+  assert.match((await (await agent('exit')).call('list_tasks')).text, /Last words/);
+});

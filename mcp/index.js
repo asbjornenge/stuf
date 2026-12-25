@@ -2,7 +2,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
-import { configure, initialize, getDoc, applyAndPush, connectWebSocket, getServerUrl, getDeviceToken } from './sync.js';
+import { configure, initialize, getDoc, applyAndPush, connectWebSocket, disconnect, getServerUrl, getDeviceToken } from './sync.js';
 import { setEncryptionKey } from './crypto.js';
 import { startPairingServer } from './pair.js';
 import { redeemToken, extendSpace, HOSTED_SERVER_URL } from './redeem.js';
@@ -22,7 +22,7 @@ async function connect(config) {
 
 const server = new McpServer({
   name: 'stuf',
-  version: '2.2.0',
+  version: '2.2.1',
   description: 'MCP server for stuf task management'
 });
 
@@ -556,6 +556,10 @@ server.tool('list_tags', 'List all tags', {}, async () => {
 // --- Start ---
 
 async function main() {
+  // The client is gone: let the process end instead of lingering.
+  process.stdin.on('end', disconnect);
+  process.stdin.on('close', disconnect);
+
   // Env vars take precedence over the saved config
   const config = loadConfig();
   if (config) {
