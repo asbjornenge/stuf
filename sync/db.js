@@ -71,6 +71,10 @@ export function getDefaultSpaceId() {
   return DEFAULT_SPACE_ID;
 }
 
+// Ids from the outside are checked first: PostgreSQL treats a malformed uuid as
+// an error, while to us it is simply something that does not exist.
+const isUuid = (id) => /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);
+
 // --- Server config (global, not space-scoped) ---
 
 export async function getServerConfig(key) {
@@ -96,6 +100,7 @@ export async function createSpace(name) {
 }
 
 export async function getSpace(spaceId) {
+  if (!isUuid(spaceId)) return null;
   const { rows } = await pool.query('SELECT * FROM spaces WHERE id = $1', [spaceId]);
   return rows[0] || null;
 }
@@ -673,7 +678,7 @@ export async function setSubscriptionStatus(spaceId, status) {
 }
 
 export async function upsertSharedNote(id, content) {
-  if (id) {
+  if (id && isUuid(id)) {
     const { rows } = await pool.query(
       'UPDATE shared_notes SET content = $1, updated_at = NOW() WHERE id = $2 RETURNING id',
       [content, id]
@@ -688,6 +693,7 @@ export async function upsertSharedNote(id, content) {
 }
 
 export async function getSharedNote(id) {
+  if (!isUuid(id)) return null;
   const { rows } = await pool.query('SELECT * FROM shared_notes WHERE id = $1', [id]);
   return rows[0] || null;
 }

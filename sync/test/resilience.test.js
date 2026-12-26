@@ -53,8 +53,9 @@ test('bad requests get an answer and do no harm', { skip }, async () => {
   assert.equal((await call('/api/push/reminder', { token, body: { taskId: '1', title: 'x', notifyAt: 4e15 } })).status, 400);
   assert.equal((await call('/api/push/reminder', { token, body: { taskId: '1', notifyAt: 'soon' } })).status, 400);
   assert.equal((await call('/api/pair', { body: '{not json' })).status, 400);
-  assert.equal((await call('/api/spaces/not-a-uuid')).status, 500); // refused by the database
-  assert.equal((await call('/s/not-a-uuid')).status, 500);
+  for (const path of ['/api/spaces/not-a-uuid', '/s/not-a-uuid', '/shared/not-a-uuid', `/shared/${randomUUID()}`]) {
+    assert.equal((await call(path)).status, 404, path);
+  }
   // Pairing twice with the same device token breaks a unique constraint.
   const { body: invite } = await call('/api/invite', { token, body: {} });
   assert.equal((await call('/api/pair/invite', { body: { inviteToken: invite.inviteToken, deviceToken: token } })).status, 500);
