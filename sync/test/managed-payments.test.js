@@ -17,6 +17,7 @@ const WEBHOOK_SECRET = 'whsec_test';
 
 const sessions = new Map();
 let created = null;
+let calls = [];
 let stripe, server, url;
 
 const call = async (path, { body, token, headers } = {}) => {
@@ -36,9 +37,11 @@ const webhook = (type, object) => {
 
 const id = (prefix) => `${prefix}_${randomUUID().replaceAll('-', '')}`;
 
+const now = () => Math.floor(Date.now() / 1000);
+
 function keySession(extra = {}) {
   const session = {
-    id: id('cs_test'), payment_status: 'paid', metadata: { purchase: 'prepaid-key' },
+    id: id('cs_test'), created: now(), payment_status: 'paid', metadata: { purchase: 'prepaid-key' },
     customer_details: { address: { country: 'NO' } },
     payment_intent: { id: id('pi'), latest_charge: { refunded: false } }, ...extra,
   };
@@ -52,6 +55,10 @@ before(async () => {
     let body = '';
     for await (const chunk of req) body += chunk;
     res.setHeader('Content-Type', 'application/json');
+    const path = new URL(req.url, 'http://x').pathname;
+    calls.push(`${req.method} ${path} ${body}`);
+    if (path === '/v1/refunds') return res.end('{"id":"re_1"}');
+    if (req.method === 'DELETE') return res.end('{}');
     if (req.method === 'POST') {
       created = new URLSearchParams(body);
       return res.end(JSON.stringify({ id: 'cs_new', url: 'https://checkout.test' }));
@@ -89,7 +96,7 @@ test('sells only where Stripe takes care of the tax', { skip }, async () => {
   for (const c of ['NO', 'DE', 'GB', 'US', 'IN']) assert.ok(countries.includes(c), c);
   for (const c of ['BR', 'CL', 'RU', 'KP']) assert.ok(!countries.includes(c), c);
 
-  const buy = (country) => call('/api/spaces/checkout', { body: { successUrl: 'https://a.test', cancelUrl: 'https://b.test', country } });
+  const buy = (country) => call('/api/spaces/checkout', { body: { successUrl: 'https://a.test', cancelUrl: 'https://b.test', country, startNow: true } });
   created = null;
   assert.equal((await buy('BR')).status, 400);
   assert.match((await buy(undefined)).body.error, /country/);
@@ -102,8 +109,8 @@ test('sells only where Stripe takes care of the tax', { skip }, async () => {
 });
 
 test('a key is bought once, for one year, and is the same when asked for again', { skip }, async () => {
-  assert.equal((await call('/api/keys/checkout', { body: { country: 'BR' } })).status, 400);
-  assert.equal((await call('/api/keys/checkout', { body: { country: 'SE' } })).body.sessionUrl, 'https://checkout.test');
+  assert.equal((await call('/api/keys/checkout', { body: { country: 'BR', startNow: true } })).status, 400);
+  assert.equal((await call('/api/keys/checkout', { body: { country: 'SE', startNow: true } })).body.sessionUrl, 'https://checkout.test');
   assert.equal(created.get('mode'), 'payment');
   assert.equal(created.get('line_items[0][price]'), 'price_key');
   assert.equal(created.get('success_url'), 'https://site.test/agents/key/?session_id={CHECKOUT_SESSION_ID}');
@@ -168,4 +175,63 @@ test('webhooks follow the subscription', { skip }, async () => {
 
   const forged = await call('/api/stripe/webhook', { body: '{}', headers: { 'stripe-signature': 't=1,v1=00' } });
   assert.equal(forged.status, 400);
+});
+
+test('asks the buyer to start right away, and remembers it', { skip }, async () => {
+  created = null;
+  assert.match((await call('/api/keys/checkout', { body: { country: 'NO' } })).body.error, /start right away/);
+  assert.equal((await call('/api/spaces/checkout', { body: { successUrl: 'https://a.test', cancelUrl: 'https://b.test', country: 'NO' } })).status, 400);
+  assert.equal(created, null);
+  await call('/api/keys/checkout', { body: { country: 'NO', startNow: true } });
+  assert.ok(Date.parse(created.get('metadata[start_now]')) > Date.now() - 60000);
+  assert.equal(created.get('metadata[purchase]'), 'prepaid-key');
+});
+
+test('a key can be withdrawn from for 14 days', { skip }, async () => {
+  const session = keySession();
+  const { token, withdrawUntil } = (await call(`/api/keys/${session.id}`)).body;
+  assert.ok(withdrawUntil > Date.now() + 14 * 86400000);
+  const deviceToken = randomUUID();
+  await call('/api/pair', { body: { pairingToken: token, deviceToken } });
+
+  calls = [];
+  assert.equal((await call(`/api/keys/${session.id}/withdraw`, { body: {} })).status, 200);
+  assert.ok(calls.some(c => c.startsWith('POST /v1/refunds') && c.includes(session.payment_intent.id)));
+  assert.equal((await call('/api/space-info', { token: deviceToken })).body.active, false);
+
+  const old = keySession({ created: now() - 16 * 86400 });
+  calls = [];
+  assert.equal((await call(`/api/keys/${old.id}`)).body.withdrawUntil, null);
+  assert.equal((await call(`/api/keys/${old.id}/withdraw`, { body: {} })).status, 403);
+  assert.ok(!calls.some(c => c.includes('refunds')));
+});
+
+test('a subscription can be withdrawn from for 14 days', { skip }, async () => {
+  const buy = async (created) => {
+    const sub = {
+      id: id('sub'), status: 'active', created, items: { data: [{ current_period_end: now() + 86400 * 300 }] },
+      latest_invoice: { payments: { data: [{ status: 'paid', payment: { type: 'payment_intent', payment_intent: id('pi') } }] } },
+    };
+    sessions.set(sub.id, sub);
+    const session = { id: id('cs_test'), payment_status: 'paid', customer: 'cus_1', subscription: sub };
+    sessions.set(session.id, session);
+    const { pairingToken } = (await call('/api/spaces', { body: { sessionId: session.id } })).body;
+    const token = randomUUID();
+    await call('/api/pair', { body: { pairingToken, deviceToken: token } });
+    return { sub, token, info: async () => (await call('/api/space-info', { token })).body };
+  };
+
+  const fresh = await buy(now());
+  assert.ok((await fresh.info()).subscription.withdrawUntil > Date.now());
+  assert.equal((await call('/api/subscription/withdraw', { body: {} })).status, 401);
+  calls = [];
+  assert.equal((await call('/api/subscription/withdraw', { token: fresh.token, body: {} })).status, 200);
+  assert.ok(calls.some(c => c.startsWith('POST /v1/refunds') && c.includes(fresh.sub.latest_invoice.payments.data[0].payment.payment_intent)));
+  assert.ok(calls.some(c => c.startsWith(`DELETE /v1/subscriptions/${fresh.sub.id}`)));
+  assert.equal((await fresh.info()).active, false);
+
+  const old = await buy(now() - 40 * 86400);
+  assert.equal((await old.info()).subscription.withdrawUntil, null);
+  assert.equal((await call('/api/subscription/withdraw', { token: old.token, body: {} })).status, 403);
+  assert.equal((await old.info()).active, true);
 });

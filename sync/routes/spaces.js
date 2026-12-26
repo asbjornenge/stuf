@@ -12,11 +12,11 @@ router.post('/checkout', async (req, res) => {
     return res.status(403).json({ error: 'Payments not enabled' });
   }
   try {
-    const { successUrl, cancelUrl, country } = req.body;
+    const { successUrl, cancelUrl, country, startNow } = req.body;
     if (!successUrl || !cancelUrl) {
       return res.status(400).json({ error: 'Missing successUrl or cancelUrl' });
     }
-    const session = await createCheckoutSession(successUrl, cancelUrl, country);
+    const session = await createCheckoutSession(successUrl, cancelUrl, { country, startNow });
     res.json({ sessionUrl: session.url, sessionId: session.id });
   } catch (err) {
     res.status(err.status || 500).json({ error: err.message });

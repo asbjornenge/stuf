@@ -27,7 +27,7 @@ form.addEventListener('submit', async (e) => {
   ready(false);
   message.textContent = 'Opening the payment page...';
   try {
-    window.location.href = (await api('/keys/checkout', { country: select.value })).sessionUrl;
+    window.location.href = (await api('/keys/checkout', { country: select.value, startNow: document.getElementById('start-now').checked })).sessionUrl;
   } catch (err) {
     message.textContent = err.message;
     ready(true);

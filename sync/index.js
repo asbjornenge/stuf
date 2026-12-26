@@ -9,7 +9,7 @@ import {
   initDB, getMode, getDefaultSpaceId,
   getServerConfig, setServerConfig,
   initPairing, getConfig, getDeviceCount, getDevicesForSpace, getSpace, isSpaceUsable, hashToken, findDevice, updateDeviceName, deleteDevice, getEpoch,
-  renewSpace,
+  renewSpace, setSubscriptionStatus,
   upsertSharedNote, getSharedNote,
 } from './db.js';
 import { BODY_LIMIT } from './config.js';
@@ -20,7 +20,7 @@ import pushRoutes from './routes/push.js';
 import spacesRoutes from './routes/spaces.js';
 import webhookRoutes from './routes/webhook.js';
 import keysRoutes from './routes/keys.js';
-import { createCheckoutSession, verifyCheckoutSession, getSubscriptionDetails, cancelSubscription, checkoutCountries } from './payments.js';
+import { createCheckoutSession, verifyCheckoutSession, getSubscriptionDetails, cancelSubscription, withdrawSubscription, checkoutCountries } from './payments.js';
 import { PAYMENTS_ENABLED } from './config.js';
 import { startScheduler } from './scheduler.js';
 import { marked } from 'marked';
@@ -138,8 +138,8 @@ async function main() {
     const device = await findDevice(tokenHash);
     if (!device) return res.status(401).json({ error: 'Unknown device' });
     try {
-      const { successUrl, cancelUrl, country } = req.body;
-      const session = await createCheckoutSession(successUrl, cancelUrl, country);
+      const { successUrl, cancelUrl, country, startNow } = req.body;
+      const session = await createCheckoutSession(successUrl, cancelUrl, { country, startNow });
       res.json({ sessionUrl: session.url, sessionId: session.id });
     } catch (err) {
       res.status(err.status || 500).json({ error: err.message });
@@ -181,6 +181,17 @@ async function main() {
     } catch (err) {
       res.status(500).json({ error: err.message });
     }
+  });
+
+  // Change of mind within 14 days of buying: money back, and sync stops now.
+  app.post('/api/subscription/withdraw', async (req, res) => {
+    const device = req.deviceTokenHash && await findDevice(req.deviceTokenHash);
+    if (!device) return res.status(401).json({ error: 'Unauthorized' });
+    const space = await getSpace(device.space_id);
+    if (!space?.stripe_subscription_id) return res.status(400).json({ error: 'No subscription' });
+    await withdrawSubscription(space.stripe_subscription_id);
+    await setSubscriptionStatus(space.id, 'canceled');
+    res.json({ ok: true });
   });
 
   // Which countries we sell to. null: no need to ask.

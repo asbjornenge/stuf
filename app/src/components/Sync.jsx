@@ -7,7 +7,7 @@ import {
   getSyncConfig, isSyncing,
   pairWithServer, pairWithInvite, pushAllLocalChanges,
   createInvite, initSync, clearSyncConfig, teardownSync, pullSnapshot, recoverSync, compactHistory, getSpaceInfo, updateDeviceName, deleteDevice,
-  createCheckout, getCheckoutCountries, createSelfHostedSpace, renewSubscription, cancelSubscription,
+  createCheckout, getCheckoutCountries, createSelfHostedSpace, renewSubscription, cancelSubscription, withdrawSubscription,
 } from '../utils/sync';
 import { getEncryptionKey, exportEncryptionKey, importEncryptionKey } from '../utils/crypto';
 import { resetCRDT } from '../utils/crdt';
@@ -65,6 +65,7 @@ export default function Sync({ onConnect, onRemoteChanges }) {
   const [copyState, setCopyState] = useState('idle');
   const [synced, setSynced] = useState(isSyncing());
   const [spaceInfo, setSpaceInfo] = useState(null);
+  const [withdrawnAt, setWithdrawnAt] = useState(null);
   const [buying, setBuying] = useState(null); // { renewing, countries, country }
   const [pushStatus, setPushStatus] = useState(() => {
     if (typeof Notification === 'undefined' || !('PushManager' in window)) return 'unsupported';
@@ -85,10 +86,24 @@ export default function Sync({ onConnect, onRemoteChanges }) {
     }
   }, []);
 
-  const startCheckout = async (renewing, country) => {
+  const handleWithdraw = async () => {
     try {
       setError('');
-      const { sessionUrl } = renewing ? await renewSubscription(country) : await createCheckout(country);
+      setLoading(true);
+      await withdrawSubscription();
+      setWithdrawnAt(new Date().toLocaleString());
+      setView('withdrawn');
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const startCheckout = async (renewing, country, startNow) => {
+    try {
+      setError('');
+      const { sessionUrl } = renewing ? await renewSubscription(country, startNow) : await createCheckout(country, startNow);
       window.location.href = sessionUrl;
     } catch (err) {
       setError(err.message);
@@ -243,13 +258,59 @@ export default function Sync({ onConnect, onRemoteChanges }) {
           {options.map(([code, name]) => <option key={code} value={code}>{name}</option>)}
         </CountrySelect>
         <Subtitle>Is your country missing? We cannot sell there yet.</Subtitle>
+        <SmallPrint>
+          $20 per year, taxes included. It renews every year until you cancel, which you can do here at any time.
+          You can also <a href="https://stufapp.net/withdraw/" target="_blank" rel="noopener">change your mind</a> within
+          14 days and get all your money back.
+        </SmallPrint>
+        <StartNow>
+          <input
+            type="checkbox"
+            checked={buying.startNow || false}
+            onChange={e => setBuying({ ...buying, startNow: e.target.checked })}
+          />
+          <span>Start right away. I know I can still change my mind within 14 days and get all my money back.</span>
+        </StartNow>
         {error && <ErrorText>{error}</ErrorText>}
         <Actions>
-          <ActionButton disabled={!buying.country} onClick={() => startCheckout(buying.renewing, buying.country)}>
+          <ActionButton disabled={!buying.country || !buying.startNow} onClick={() => startCheckout(buying.renewing, buying.country, true)}>
             Continue to payment
           </ActionButton>
           <ActionButtonSecondary onClick={() => { setError(''); setBuying(null); setView('main'); }}>Back</ActionButtonSecondary>
         </Actions>
+        <SmallPrint>
+          Sold and delivered by Surf Labs AS, Norway. Payment, receipt and tax are handled by Sold through Link, LLC,
+          a Stripe company, so its name appears on your receipt and card statement.
+        </SmallPrint>
+      </Container>
+    );
+  }
+
+  if (view === 'withdraw') {
+    return (
+      <Container>
+        <Status>Withdraw from the purchase</Status>
+        <Subtitle>
+          You get all your money back, to the card or account you paid with, within 14 days. Sync stops now, on all
+          devices. The tasks on each device stay there.
+        </Subtitle>
+        {error && <ErrorText>{error}</ErrorText>}
+        <Actions>
+          <ActionButton disabled={loading} onClick={handleWithdraw}>{loading ? 'Withdrawing...' : 'Confirm withdrawal'}</ActionButton>
+          <ActionButtonSecondary onClick={() => { setError(''); setView('main'); }}>Keep sync</ActionButtonSecondary>
+        </Actions>
+      </Container>
+    );
+  }
+
+  if (view === 'withdrawn') {
+    return (
+      <Container>
+        <Status>We have received your withdrawal</Status>
+        <Subtitle>
+          {withdrawnAt}. All your money is on its way back. You also get an email about the refund.
+        </Subtitle>
+        <Actions><ActionButton onClick={() => setView('main')}>Done</ActionButton></Actions>
       </Container>
     );
   }
@@ -259,7 +320,8 @@ export default function Sync({ onConnect, onRemoteChanges }) {
     return (
       <Container>
         {/* Only claims a connection when the server has answered. */}
-        {spaceInfo ? <Status $ok>Connected</Status> : <Status>{error ? 'Not connected' : 'Connecting...'}</Status>}
+        {spaceInfo?.active === false ? <Status>Sync has ended</Status>
+          : spaceInfo ? <Status $ok>Connected</Status> : <Status>{error ? 'Not connected' : 'Connecting...'}</Status>}
         <ServerUrl>{config?.serverUrl}</ServerUrl>
         {spaceInfo && (
           <SpaceInfoSection>
@@ -267,7 +329,7 @@ export default function Sync({ onConnect, onRemoteChanges }) {
               <>
                 <SpaceInfoLabel>Subscription</SpaceInfoLabel>
                 <SubscriptionBadge status={spaceInfo.subscription.status}>
-                  {spaceInfo.subscription.cancelAtPeriodEnd
+                  {spaceInfo.subscription.status === 'canceled' ? 'ended' : spaceInfo.subscription.cancelAtPeriodEnd
                     ? `cancels ${new Date(spaceInfo.subscription.currentPeriodEnd).toLocaleDateString()}`
                     : `${spaceInfo.subscription.status} until ${new Date(spaceInfo.subscription.currentPeriodEnd).toLocaleDateString()}`
                   }
@@ -407,6 +469,11 @@ export default function Sync({ onConnect, onRemoteChanges }) {
               : compactState === 'done' ? `Done: ${compactResult?.before ?? '?'} → ${compactResult?.after ?? '?'} changes`
               : 'Compact History'}
           </ActionButtonSecondary>
+          {spaceInfo?.subscription?.withdrawUntil && spaceInfo.subscription.status !== 'canceled' && (
+            <ActionButtonSecondary onClick={() => { setError(''); setView('withdraw'); }}>
+              Withdraw from contract here (until {new Date(spaceInfo.subscription.withdrawUntil).toLocaleDateString()})
+            </ActionButtonSecondary>
+          )}
           <DisconnectButton onClick={handleDisconnect}>Disconnect</DisconnectButton>
         </Actions>
       </Container>
@@ -553,6 +620,27 @@ const CountrySelect = styled.select`
   border-radius: 0.5rem;
   font-family: inherit;
   font-size: 1rem;
+`;
+
+const SmallPrint = styled.p`
+  color: #888;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  margin: 0.75rem 0;
+
+  a { color: #aaa; text-decoration: underline; }
+`;
+
+const StartNow = styled.label`
+  display: flex;
+  align-items: flex-start;
+  gap: 0.625rem;
+  font-size: 0.875rem;
+  line-height: 1.4;
+  margin: 0.75rem 0 1rem;
+  cursor: pointer;
+
+  input { width: 1.125rem; height: 1.125rem; margin: 0.125rem 0 0; flex-shrink: 0; accent-color: #E85D24; }
 `;
 
 const PriceNote = styled.div`

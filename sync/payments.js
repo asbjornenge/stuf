@@ -31,6 +31,14 @@ function taxOptions(country) {
   return { managed_payments: { enabled: true } };
 }
 
+// Sync starts at once, within the 14 days in which the buyer can change their
+// mind. The law wants them to have asked for that, so keep a record of it.
+function consent(startNow) {
+  if (!STRIPE_MANAGED_PAYMENTS) return {};
+  if (startNow !== true) throw new PaymentError('Confirm that you want to start right away. If you cannot, reload the page to get the latest version.', 400);
+  return { start_now: new Date().toISOString() };
+}
+
 // The buyer may still enter another address. The sale stands, but whoever does
 // the accounts has to know.
 function reportUncoveredSale(session) {
@@ -42,12 +50,13 @@ function reportUncoveredSale(session) {
 
 // --- Subscriptions ---
 
-export async function createCheckoutSession(successUrl, cancelUrl, country) {
+export async function createCheckoutSession(successUrl, cancelUrl, { country, startNow } = {}) {
   if (!stripe) throw new Error('Payments not configured');
   const session = await stripe.checkout.sessions.create({
     mode: 'subscription',
     line_items: [{ price: STRIPE_PRICE_ID, quantity: 1 }],
     ...taxOptions(country),
+    metadata: consent(startNow),
     success_url: successUrl,
     cancel_url: cancelUrl,
   });
@@ -77,6 +86,7 @@ export async function getSubscriptionDetails(subscriptionId) {
     return {
       currentPeriodEnd: periodEnd ? periodEnd * 1000 : null,
       cancelAtPeriodEnd: sub.cancel_at_period_end,
+      withdrawUntil: withdrawUntil(sub.created),
     };
   } catch { return null; }
 }
@@ -86,6 +96,45 @@ export async function cancelSubscription(subscriptionId) {
   return stripe.subscriptions.update(subscriptionId, { cancel_at_period_end: true });
 }
 
+// --- Changing your mind ---
+
+// 14 days after the day of the purchase, whatever the time zone.
+const WITHDRAW_SECONDS = 15 * 24 * 60 * 60;
+
+// When the right to withdraw ends, in ms, or null when it has.
+function withdrawUntil(created) {
+  const until = (created + WITHDRAW_SECONDS) * 1000;
+  return until > Date.now() ? until : null;
+}
+
+const TOO_LATE = 'The 14 days have passed. Write to support@stufapp.net if something is wrong.';
+
+async function refundAll(paymentIntent) {
+  try {
+    await stripe.refunds.create({ payment_intent: paymentIntent }, { idempotencyKey: `withdraw-${paymentIntent}` });
+  } catch (err) {
+    if (err.code !== 'charge_already_refunded') throw err;
+  }
+}
+
+// Pay everything back and end the subscription now. Safe to repeat.
+export async function withdrawSubscription(subscriptionId) {
+  if (!stripe) throw new Error('Payments not configured');
+  const sub = await stripe.subscriptions.retrieve(subscriptionId, { expand: ['latest_invoice.payments'] });
+  if (!withdrawUntil(sub.created)) throw new PaymentError(TOO_LATE, 403);
+  const paid = sub.latest_invoice?.payments?.data?.filter(p => p.status === 'paid' && p.payment?.payment_intent) || [];
+  if (paid.length === 0) throw new Error(`No payment to refund for ${subscriptionId}`);
+  for (const { payment } of paid) await refundAll(payment.payment_intent.id || payment.payment_intent);
+  if (sub.status !== 'canceled') await stripe.subscriptions.cancel(subscriptionId);
+}
+
+export async function withdrawKey(sessionId) {
+  const purchase = await verifyKeyCheckout(sessionId);
+  if (!purchase.withdrawUntil) throw new PaymentError(TOO_LATE, 403);
+  await refundAll(purchase.paymentIntent);
+  return purchase;
+}
+
 // --- Keys: one prepaid year, bought once, for an agent to redeem ---
 
 export const KEY_DAYS = 365;
@@ -93,13 +142,13 @@ const KEY_PURCHASE = 'prepaid-key';
 
 export const keysForSale = () => Boolean(stripe && STRIPE_KEY_PRICE_ID && KEY_SECRET);
 
-export async function createKeyCheckout(country) {
+export async function createKeyCheckout({ country, startNow } = {}) {
   if (!keysForSale()) throw new PaymentError('Keys are not for sale right now.', 403);
   return stripe.checkout.sessions.create({
     mode: 'payment',
     line_items: [{ price: STRIPE_KEY_PRICE_ID, quantity: 1 }],
-    metadata: { purchase: KEY_PURCHASE },
     ...taxOptions(country),
+    metadata: { purchase: KEY_PURCHASE, ...consent(startNow) },
     success_url: `${SITE_URL}/agents/key/?session_id={CHECKOUT_SESSION_ID}`,
     cancel_url: `${SITE_URL}/agents/buy/`,
   });
@@ -125,5 +174,6 @@ export async function verifyKeyCheckout(sessionId) {
     token: createHmac('sha256', KEY_SECRET).update(session.id).digest('hex'),
     sessionId: session.id,
     paymentIntent: session.payment_intent?.id || null,
+    withdrawUntil: withdrawUntil(session.created),
   };
 }

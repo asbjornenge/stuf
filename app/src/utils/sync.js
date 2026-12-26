@@ -122,6 +122,11 @@ export async function deleteDevice(deviceId) {
   return apiFetch(`/device/${deviceId}`, { method: 'DELETE' });
 }
 
+// Within 14 days of buying: money back, and sync stops now.
+export async function withdrawSubscription() {
+  return apiFetch('/subscription/withdraw', { method: 'POST', body: '{}' });
+}
+
 export async function cancelSubscription() {
   return apiFetch('/subscription/cancel', { method: 'POST' });
 }
@@ -141,7 +146,7 @@ export async function getCheckoutCountries({ renewing } = {}) {
   return (await res.json()).countries;
 }
 
-export async function renewSubscription(country) {
+export async function renewSubscription(country, startNow) {
   const appUrl = window.location.origin;
   const data = await apiFetch('/renew', {
     method: 'POST',
@@ -149,6 +154,7 @@ export async function renewSubscription(country) {
       successUrl: `${appUrl}?renew=success&session_id={CHECKOUT_SESSION_ID}`,
       cancelUrl: `${appUrl}?renew=cancel`,
       country,
+      startNow,
     }),
   });
   return data;
@@ -179,7 +185,7 @@ export async function createSelfHostedSpace(serverUrl) {
   return { serverUrl: url, pairingToken };
 }
 
-export async function createCheckout(country) {
+export async function createCheckout(country, startNow) {
   const appUrl = window.location.origin;
   const res = await fetch(`${HOSTED_SYNC_URL}/api/spaces/checkout`, {
     method: 'POST',
@@ -188,6 +194,7 @@ export async function createCheckout(country) {
       successUrl: `${appUrl}?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
       cancelUrl: `${appUrl}?checkout=cancel`,
       country,
+      startNow,
     }),
   });
   if (!res.ok) {

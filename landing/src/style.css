@@ -706,3 +706,5 @@ a {
 .btn:disabled { opacity: 0.5; cursor: default; }
 .guide .buy-message { font-size: 0.875rem; margin: 0.875rem 0 0; min-height: 1.6em; }
 .guide .key-line code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.buy .buy-check { display: flex; gap: 0.625rem; align-items: flex-start; font-weight: 400; margin: 0 0 1.25rem; cursor: pointer; }
+.buy-check input { margin-top: 0.25rem; width: 1.125rem; height: 1.125rem; flex-shrink: 0; accent-color: var(--coral); }
