@@ -217,7 +217,8 @@ export async function readActivity(doc, { limit = 10, device, onRows } = {}) {
   const reader = new HistoryReader(doc);
   const messages = reader.metas.map(m => parseMessage(m.message));
   const compacted = messages.findLastIndex(m => m.op === COMPACTED);
-  const devices = [...new Set(messages.map(m => m.device))].filter(d => d != null);
+  // Most recently active first.
+  const devices = [...new Set(messages.map(m => m.device).reverse())].filter(d => d != null);
 
   const { entries } = reader;
   const undone = (entry) => entries.some(u => u.undoes?.task === entry.task && entry.hashes.has(u.undoes.change) && !undone(u));

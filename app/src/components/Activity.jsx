@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import styled from 'styled-components';
-import { LoaderCircle } from 'lucide-react';
+import { LoaderCircle, ChevronDown, Check } from 'lucide-react';
 import { getDocument, undoActivity } from '../utils/crdt';
 import { readActivity, planUndo } from '../utils/activity';
 import { getDeviceId, deviceLabel } from '../utils/devices';
@@ -9,6 +9,8 @@ import { isSyncing } from '../utils/sync';
 import { colors } from '../theme';
 
 const PAGE = 10;
+// More devices than this go in a menu instead of a row of buttons.
+const MAX_BUTTONS = 3;
 
 const FIELD_LABELS = { name: 'name', notes: 'notes', checklist: 'checklist', tags: 'tags', projectId: 'project' };
 const UNDID = { added: 'adding', deleted: 'deleting', completed: 'completing', reopened: 'reopening', edited: 'changes to' };
@@ -43,6 +45,60 @@ function dayLabel(time) {
 const clock = (time) => new Date(time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
 const who = (device) => (device != null && device === getDeviceId() ? 'This device' : deviceLabel(device));
+
+function DeviceFilter({ devices, selected, onSelect }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointer = (e) => { if (!ref.current?.contains(e.target)) setOpen(false); };
+    const onKey = (e) => { if (e.key === 'Escape') setOpen(false); };
+    document.addEventListener('pointerdown', onPointer);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onPointer);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  if (devices.length < 2) return null;
+  const label = (id, all) => (id === undefined ? all : who(id) || 'Unknown device');
+
+  if (devices.length <= MAX_BUTTONS) {
+    return (
+      <Filters>
+        {[undefined, ...devices].map(id => (
+          <Filter key={id ?? 'all'} $active={selected === id} onClick={() => onSelect(id)}>{label(id, 'All')}</Filter>
+        ))}
+      </Filters>
+    );
+  }
+
+  return (
+    <Filters ref={ref}>
+      <Filter $active={selected !== undefined} aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen(o => !o)}>
+        {label(selected, 'All devices')} <Chevron $open={open}><ChevronDown size="0.875rem" /></Chevron>
+      </Filter>
+      {open && (
+        <Menu role="listbox" aria-label="Show activity from">
+          {[undefined, ...devices].map(id => (
+            <MenuItem
+              key={id ?? 'all'}
+              role="option"
+              aria-selected={selected === id}
+              $active={selected === id}
+              onClick={() => { onSelect(id); setOpen(false); }}
+            >
+              <span>{label(id, 'All devices')}</span>
+              {selected === id && <Check size="0.875rem" />}
+            </MenuItem>
+          ))}
+        </Menu>
+      )}
+    </Filters>
+  );
+}
 
 // `tasks` is only used as a signal that the document may have changed.
 export default function Activity({ tasks, onChanged, showToast }) {
@@ -109,15 +165,7 @@ export default function Activity({ tasks, onChanged, showToast }) {
 
   return (
     <Container>
-      {devices.length > 1 && (
-        <Filters>
-          {[undefined, ...devices].map(id => (
-            <Filter key={id ?? 'all'} $active={device === id} onClick={() => { setDevice(id); setLimit(PAGE); }}>
-              {id === undefined ? 'All' : who(id) || 'Unknown'}
-            </Filter>
-          ))}
-        </Filters>
-      )}
+      <DeviceFilter devices={devices} selected={device} onSelect={id => { setDevice(id); setLimit(PAGE); }} />
 
       {groups.map(group => (
         <div key={group.label}>
@@ -169,6 +217,7 @@ const Container = styled.div`
 `;
 
 const Filters = styled.div`
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
@@ -176,6 +225,9 @@ const Filters = styled.div`
 `;
 
 const Filter = styled.button`
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
   border: none;
   border-radius: 1rem;
   padding: 0.3125rem 0.75rem;
@@ -184,6 +236,48 @@ const Filter = styled.button`
   cursor: pointer;
   color: ${p => p.$active ? '#fff' : '#aaa'};
   background: ${p => p.$active ? colors.coral : '#333'};
+`;
+
+const Chevron = styled.span`
+  display: flex;
+  transition: transform 0.15s ease;
+  transform: rotate(${p => p.$open ? 180 : 0}deg);
+`;
+
+const Menu = styled.div`
+  position: absolute;
+  top: calc(100% + 0.375rem);
+  left: 0;
+  z-index: 100;
+  min-width: 13rem;
+  max-width: 100%;
+  max-height: min(20rem, 55vh);
+  overflow-y: auto;
+  padding: 0.3125rem;
+  background: #333336;
+  border-radius: 0.875rem;
+  box-shadow: 0 0.625rem 2.5rem rgba(0, 0, 0, 0.6);
+`;
+
+const MenuItem = styled.button`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  width: 100%;
+  border: none;
+  border-radius: 0.625rem;
+  padding: 0.5rem 0.75rem;
+  background: transparent;
+  color: ${p => p.$active ? colors.coral : '#ddd'};
+  font-family: inherit;
+  font-size: 0.875rem;
+  text-align: left;
+  cursor: pointer;
+
+  span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  svg { flex-shrink: 0; }
+  &:hover { background: #434347; }
 `;
 
 const DayHeader = styled.div`

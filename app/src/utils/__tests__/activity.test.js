@@ -40,7 +40,7 @@ describe('reading activity', () => {
     expect(rows.map(r => [r.kind, r.name, r.device])).toEqual([
       ['deleted', 'Theirs', AGENT], ['completed', 'Mine', AGENT], ['added', 'Theirs', AGENT], ['added', 'Mine', ME],
     ]);
-    expect(devices.sort()).toEqual([ME, AGENT]);
+    expect(devices).toEqual([AGENT, ME]); // most recently active first
     expect(await summary({ device: ME })).toEqual(['added Mine']);
   });
 
