@@ -8,6 +8,7 @@ import { registerReminder, cancelReminder, subscribeToPush } from '../utils/push
 import { toPlainTask } from '../utils/task';
 import { getDeviceId, isKnownDevice, devicesInTask, setOnDevicesChange, addedByName, completedByName } from '../utils/devices';
 import { useDoubleTap } from '../utils/useDoubleTap';
+import { useDragSort } from '../utils/useDragSort';
 import Sync from './Sync';
 import Settings from './Settings';
 import Activity from './Activity';
@@ -52,7 +53,6 @@ export default forwardRef(function TaskList(props, ref) {
   const [isBackupOpen, setIsBackupOpen] = useState(false);
   const [isSupportOpen, setIsSupportOpen] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const [draggedTaskId, setDraggedTaskId] = useState(null);
   const [recentlyCompleted, setRecentlyCompleted] = useState(new Set());
   const [fullscreenTaskId, setFullscreenTaskId] = useState(null);
   const [snoozePickerTaskId, setSnoozePickerTaskId] = useState(null);
@@ -97,7 +97,6 @@ export default forwardRef(function TaskList(props, ref) {
 
   };
   const taskRefs = useRef({});
-  const longPressTimer = useRef(null);
   const completionTimers = useRef({});
 
   // Filter tasks based on active view
@@ -349,107 +348,23 @@ export default forwardRef(function TaskList(props, ref) {
     };
   }, []);
 
-  // Local state for drag reordering (before saving to CRDT)
-  const [localTaskOrder, setLocalTaskOrder] = useState(null);
-  const displayTasks = localTaskOrder || sortedTasks;
-
-  const handleLongPressStart = (e, taskId) => {
-    if (editingTaskId !== null) return;
-    if (activeTagFilter) return;
-    if (activeView === 'log' || activeView === 'upcoming') return;
-
-    longPressTimer.current = setTimeout(() => {
-      window.getSelection()?.removeAllRanges();
-      setDraggedTaskId(taskId);
-      setLocalTaskOrder([...sortedTasks]);
-    }, 500);
-  };
-
-  const handleLongPressEnd = () => {
-    if (longPressTimer.current) {
-      clearTimeout(longPressTimer.current);
-      longPressTimer.current = null;
-    }
-  };
-
-  const handleContextMenu = (e) => {
-    if (longPressTimer.current || draggedTaskId !== null) {
-      e.preventDefault();
-    }
-  };
-
-  const handleDragMove = (e) => {
-    if (draggedTaskId === null || !localTaskOrder) return;
-
-    const y = e.clientY ?? e.touches?.[0]?.clientY;
-    if (y === undefined) return;
-
-    // Find which task we're over
-    for (const task of localTaskOrder) {
-      if (task.id === draggedTaskId) continue;
-      const el = taskRefs.current[task.id];
-      if (el) {
-        const rect = el.getBoundingClientRect();
-        if (y >= rect.top && y <= rect.bottom) {
-          const dragIndex = localTaskOrder.findIndex(t => t.id === draggedTaskId);
-          const targetIndex = localTaskOrder.findIndex(t => t.id === task.id);
-
-          if (dragIndex !== targetIndex) {
-            const newOrder = [...localTaskOrder];
-            const [removed] = newOrder.splice(dragIndex, 1);
-            newOrder.splice(targetIndex, 0, removed);
-            setLocalTaskOrder(newOrder);
-          }
-          break;
-        }
-      }
-    }
-  };
-
-  const handleDragEnd = async () => {
-    if (draggedTaskId !== null) {
-      wasDraggingRef.current = true;
-    }
-    if (localTaskOrder) {
-      // Save the new order to CRDT
-      const taskUpdates = localTaskOrder.map((task, index) => ({
-        id: task.id,
-        order: index
-      }));
-
-      await updateTaskOrder(taskUpdates);
+  // Sorting by long press. Only the order is held while dragging, not the
+  // tasks, so what is shown is always current.
+  const { draggedId: draggedTaskId, order: dragOrder, press: handlePress, isDragClick } = useDragSort({
+    ids: sortedTasks.map(t => t.id),
+    enabled: editingTaskId === null && fullscreenTaskId === null && !activeTagFilter && activeView === 'stof',
+    getElement: id => taskRefs.current[id],
+    onDrop: async (ids) => {
+      await updateTaskOrder(ids.map((id, index) => ({ id, order: index })));
       refreshFromDoc();
-    }
-    setDraggedTaskId(null);
-    setLocalTaskOrder(null);
-  };
-
-  useEffect(() => {
-    if (draggedTaskId === null) return;
-
-    const handleMove = (e) => handleDragMove(e);
-    const handleEnd = () => handleDragEnd();
-
-    document.body.style.userSelect = 'none';
-    document.body.style.webkitUserSelect = 'none';
-    document.body.style.touchAction = 'none';
-
-    document.addEventListener('mousemove', handleMove);
-    document.addEventListener('mouseup', handleEnd);
-    document.addEventListener('touchmove', handleMove, { passive: false });
-    document.addEventListener('touchend', handleEnd);
-
-    return () => {
-      document.body.style.userSelect = '';
-      document.body.style.webkitUserSelect = '';
-      document.body.style.touchAction = '';
-      document.removeEventListener('mousemove', handleMove);
-      document.removeEventListener('mouseup', handleEnd);
-      document.removeEventListener('touchmove', handleMove);
-      document.removeEventListener('touchend', handleEnd);
-    };
-  }, [draggedTaskId, localTaskOrder]);
-
+    },
+  });
+  const displayTasks = useMemo(() => {
+    if (!dragOrder) return sortedTasks;
+    const byId = new Map(sortedTasks.map(t => [t.id, t]));
+    const added = sortedTasks.filter(t => !dragOrder.includes(t.id));
+    return [...added, ...dragOrder.map(id => byId.get(id)).filter(Boolean)];
+  }, [sortedTasks, dragOrder]);
 
   // Save task (create or update)
   const handleSaveTask = async (updatedTask) => {
@@ -543,14 +458,8 @@ export default forwardRef(function TaskList(props, ref) {
     pushRecentTag(tagName);
   };
 
-  const wasDraggingRef = useRef(false);
-
   const handleOpenTask = (task) => {
-    handleLongPressEnd();
-    if (wasDraggingRef.current) {
-      wasDraggingRef.current = false;
-      return;
-    }
+    if (isDragClick()) return;
     setEditingTaskId(task.id);
   };
 
@@ -872,9 +781,7 @@ export default forwardRef(function TaskList(props, ref) {
                       onClose={handleCloseEditing}
                       onToggleComplete={() => handleToggleComplete(task.id)}
                       onClick={() => handleOpenTask(task)}
-                      onLongPressStart={(e) => handleLongPressStart(e, task.id)}
-                      onLongPressEnd={handleLongPressEnd}
-                      onContextMenu={handleContextMenu}
+                      onPress={handlePress}
                       fullscreenStartRect={fullscreenTaskId === task.id ? fullscreenStartRect : null}
                       onFullscreen={() => {
                         const el = taskRefs.current[task.id];
@@ -910,9 +817,7 @@ export default forwardRef(function TaskList(props, ref) {
                     onClose={handleCloseEditing}
                     onToggleComplete={() => handleToggleComplete(task.id)}
                     onClick={() => handleOpenTask(task)}
-                    onLongPressStart={(e) => handleLongPressStart(e, task.id)}
-                    onLongPressEnd={handleLongPressEnd}
-                    onContextMenu={handleContextMenu}
+                    onPress={handlePress}
                     fullscreenStartRect={fullscreenTaskId === task.id ? fullscreenStartRect : null}
                     onFullscreen={() => {
                       const el = taskRefs.current[task.id];

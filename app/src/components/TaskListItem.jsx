@@ -37,9 +37,7 @@ function TaskListItem({
   onClose,
   onToggleComplete,
   onClick,
-  onLongPressStart,
-  onLongPressEnd,
-  onContextMenu,
+  onPress,
   onFullscreen,
   onExitFullscreen,
   addedBy,
@@ -329,6 +327,7 @@ function TaskListItem({
     >
       <ItemContent
         ref={contentRef}
+        $active={isActive}
         animate={editing && !fullscreen ? {
           background: '#2a2a2a',
           borderRadius: '0.75rem',
@@ -346,12 +345,8 @@ function TaskListItem({
             onClick?.(e);
           }
         }}
-        onMouseDown={!isActive ? onLongPressStart : undefined}
-        onMouseUp={!isActive ? onLongPressEnd : undefined}
-        onMouseLeave={!isActive ? onLongPressEnd : undefined}
-        onTouchStart={!isActive ? onLongPressStart : undefined}
-        onTouchEnd={!isActive ? onLongPressEnd : undefined}
-        onContextMenu={onContextMenu}
+        onMouseDown={!isActive ? (e) => onPress(e, task.id) : undefined}
+        onTouchStart={!isActive ? (e) => onPress(e, task.id) : undefined}
       >
         <ContentArea>
           <MainRow>
@@ -750,7 +745,13 @@ const ItemContainer = styled(motion.li)`
 `;
 
 const ItemContent = styled(motion.div)`
-  user-select: none;
+  /* No text selection or callout on long press, which starts a drag. Only while
+     closed: Safari would make the fields of an open task unusable. */
+  ${props => !props.$active && css`
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  `}
 `;
 
 const ContentArea = styled.div`
