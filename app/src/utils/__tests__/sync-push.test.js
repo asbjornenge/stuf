@@ -293,6 +293,16 @@ describe('push', () => {
 
 // --- Pull ------------------------------------------------------------------
 
+describe('isSyncing', () => {
+  it('is right from the first moment after a reload', async () => {
+    vi.resetModules();
+    const fresh = await import('../sync.js');
+    expect(fresh.isSyncing()).toBe(true); // set up in beforeEach, nothing read yet
+    fresh.clearSyncConfig();
+    expect(fresh.isSyncing()).toBe(false);
+  });
+});
+
 describe('pull', () => {
   it('applies changes from another device and does not push them back', async () => {
     await addTask({ id: 1, name: 'A', completed: false });
