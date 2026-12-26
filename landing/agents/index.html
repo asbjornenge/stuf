@@ -58,7 +58,7 @@
       <p>The encryption key is created on the agent's machine and saved in <code>~/.config/stuf-mcp/config.json</code>. We never receive it and cannot recover it. Back up that file or connect the owner's app, so there is more than one copy.</p>
 
       <h2>What the server can see</h2>
-      <p>Tasks, notes and tags are encrypted before they leave the device. There are two exceptions: a reminder sends the task's title and time to the server so it can deliver the notification, and a note you choose to share by link is stored unencrypted.</p>
+      <p>Tasks, notes and tags are encrypted before they leave the device. For a reminder the server knows when to notify you, but not about what. The one exception is a note you choose to share by link: it is stored unencrypted, so that others can open it.</p>
     </main>
 
     <footer class="footer">
