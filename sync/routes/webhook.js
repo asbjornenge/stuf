@@ -1,8 +1,19 @@
 import { Router } from 'express';
-import { getSpaceBySubscription, setSubscriptionStatus } from '../db.js';
+import { getSpaceBySubscription, setSubscriptionStatus, revokePurchasedKey } from '../db.js';
 import { constructWebhookEvent } from '../payments.js';
 
 const router = Router();
+
+// Invoices have named their subscription in different places over time.
+const subscriptionOf = (invoice) => {
+  const sub = invoice.parent?.subscription_details?.subscription || invoice.subscription;
+  return sub?.id || sub || null;
+};
+
+async function setStatus(subscriptionId, status) {
+  const space = subscriptionId && await getSpaceBySubscription(subscriptionId);
+  if (space) await setSubscriptionStatus(space.id, status);
+}
 
 router.post('/', async (req, res) => {
   let event;
@@ -13,23 +24,20 @@ router.post('/', async (req, res) => {
     return res.status(400).send('Invalid signature');
   }
 
-  const subscription = event.data.object;
-  const subscriptionId = subscription.id || subscription.subscription;
-
-  if (!subscriptionId) return res.json({ received: true });
-
-  const space = await getSpaceBySubscription(subscriptionId);
-  if (!space) return res.json({ received: true });
-
+  const object = event.data.object;
   switch (event.type) {
     case 'invoice.paid':
-      await setSubscriptionStatus(space.id, 'active');
+      await setStatus(subscriptionOf(object), 'active');
       break;
     case 'invoice.payment_failed':
-      await setSubscriptionStatus(space.id, 'past_due');
+      await setStatus(subscriptionOf(object), 'past_due');
       break;
     case 'customer.subscription.deleted':
-      await setSubscriptionStatus(space.id, 'canceled');
+      await setStatus(object.id, 'canceled');
+      break;
+    case 'charge.refunded':
+      // `refunded` is only true when all of it was paid back.
+      if (object.refunded && object.payment_intent) await revokePurchasedKey(object.payment_intent);
       break;
   }
 

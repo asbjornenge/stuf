@@ -222,12 +222,14 @@ export async function extendPrepaidSpace(spaceId, token) {
 // Take back one prepaid token, redeemed or not. If other paid tokens apply to
 // the same space, only this token's days are removed; otherwise the space is
 // blocked. Data is kept.
-export async function revokePrepaidToken(token) {
+export const revokePrepaidToken = (token) => revokeByTokenHash(hashToken(token));
+
+async function revokeByTokenHash(tokenHash) {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
     const key = (await client.query(
-      'SELECT * FROM spaces WHERE prepaid_token_hash = $1 FOR UPDATE', [hashToken(token)]
+      'SELECT * FROM spaces WHERE prepaid_token_hash = $1 FOR UPDATE', [tokenHash]
     )).rows[0];
     if (!key || key.subscription_status === 'revoked') {
       await client.query('ROLLBACK');
@@ -258,6 +260,27 @@ export async function revokePrepaidToken(token) {
   } finally {
     client.release();
   }
+}
+
+// Store the key a checkout paid for, the first time it is asked for. Returns
+// its row, or null if it was revoked or belongs to another token.
+export async function createPurchasedKey({ token, sessionId, paymentIntent, days }) {
+  await pool.query(
+    `INSERT INTO spaces (prepaid_token_hash, prepaid_days, checkout_session, payment_intent)
+     VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`,
+    [hashToken(token), days, sessionId, paymentIntent]
+  );
+  const { rows } = await pool.query(
+    "SELECT * FROM spaces WHERE checkout_session = $1 AND prepaid_token_hash = $2 AND subscription_status <> 'revoked'",
+    [sessionId, hashToken(token)]
+  );
+  return rows[0] || null;
+}
+
+// The money was paid back.
+export async function revokePurchasedKey(paymentIntent) {
+  const { rows } = await pool.query('SELECT prepaid_token_hash FROM spaces WHERE payment_intent = $1', [paymentIntent]);
+  for (const row of rows) await revokeByTokenHash(row.prepaid_token_hash);
 }
 
 // For scripts, so the process can exit.
@@ -670,7 +693,9 @@ export async function getSpaceBySubscription(subscriptionId) {
 }
 
 export async function setSubscriptionStatus(spaceId, status) {
-  const active = status === 'active';
+  // A failed card is tried again for a while before Stripe gives up and ends
+  // the subscription. Keep syncing until then.
+  const active = status === 'active' || status === 'past_due';
   await pool.query(
     'UPDATE spaces SET subscription_status = $1, active = $2 WHERE id = $3',
     [status, active, spaceId]

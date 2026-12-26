@@ -19,7 +19,8 @@ import changesRoutes from './routes/changes.js';
 import pushRoutes from './routes/push.js';
 import spacesRoutes from './routes/spaces.js';
 import webhookRoutes from './routes/webhook.js';
-import { createCheckoutSession, verifyCheckoutSession, getSubscriptionDetails, cancelSubscription } from './payments.js';
+import keysRoutes from './routes/keys.js';
+import { createCheckoutSession, verifyCheckoutSession, getSubscriptionDetails, cancelSubscription, checkoutCountries } from './payments.js';
 import { PAYMENTS_ENABLED } from './config.js';
 import { startScheduler } from './scheduler.js';
 import { marked } from 'marked';
@@ -137,11 +138,11 @@ async function main() {
     const device = await findDevice(tokenHash);
     if (!device) return res.status(401).json({ error: 'Unknown device' });
     try {
-      const { successUrl, cancelUrl } = req.body;
-      const session = await createCheckoutSession(successUrl, cancelUrl);
+      const { successUrl, cancelUrl, country } = req.body;
+      const session = await createCheckoutSession(successUrl, cancelUrl, country);
       res.json({ sessionUrl: session.url, sessionId: session.id });
     } catch (err) {
-      res.status(500).json({ error: err.message });
+      res.status(err.status || 500).json({ error: err.message });
     }
   });
 
@@ -182,7 +183,11 @@ async function main() {
     }
   });
 
+  // Which countries we sell to. null: no need to ask.
+  app.get('/api/checkout/countries', (req, res) => res.json({ countries: checkoutCountries() }));
+
   // Routes
+  app.use('/api/keys', keysRoutes);
   app.use('/api/spaces', spacesRoutes);
   app.use('/api', pairRoutes);
   app.use('/api/changes', changesRoutes);

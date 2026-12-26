@@ -116,6 +116,16 @@ DATABASE_URL=postgresql://... node scripts/revoke-prepaid.js <token> [--yes]
 
 Both need the database migrations, which run when the server starts.
 
+**Payments**
+
+| Env | Description |
+|---|---|
+| `STRIPE_PRICE_ID` | Yearly subscription, bought in the app |
+| `STRIPE_KEY_PRICE_ID`, `KEY_SECRET` | One-time price for a prepaid key, bought at `/agents/buy/`, and the secret keys are made from. Never change the secret: keys already sold could not be shown again |
+| `STRIPE_MANAGED_PAYMENTS` | `true` lets Stripe be the seller and handle tax. Prices must include tax, and only the countries in `countries.js` can buy |
+| `STRIPE_WEBHOOK_SECRET` | For `/api/stripe/webhook`. Events: `invoice.paid`, `invoice.payment_failed`, `customer.subscription.deleted`, `charge.refunded` |
+| `SITE_URL` | Where the buyer returns to, default `https://stufapp.net` |
+
 ---
 
 ## landing

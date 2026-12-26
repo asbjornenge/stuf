@@ -7,7 +7,7 @@ import {
   getSyncConfig, isSyncing,
   pairWithServer, pairWithInvite, pushAllLocalChanges,
   createInvite, initSync, clearSyncConfig, teardownSync, pullSnapshot, recoverSync, compactHistory, getSpaceInfo, updateDeviceName, deleteDevice,
-  createCheckout, createSelfHostedSpace, renewSubscription, cancelSubscription,
+  createCheckout, getCheckoutCountries, createSelfHostedSpace, renewSubscription, cancelSubscription,
 } from '../utils/sync';
 import { getEncryptionKey, exportEncryptionKey, importEncryptionKey } from '../utils/crypto';
 import { resetCRDT } from '../utils/crdt';
@@ -65,6 +65,7 @@ export default function Sync({ onConnect, onRemoteChanges }) {
   const [copyState, setCopyState] = useState('idle');
   const [synced, setSynced] = useState(isSyncing());
   const [spaceInfo, setSpaceInfo] = useState(null);
+  const [buying, setBuying] = useState(null); // { renewing, countries, country }
   const [pushStatus, setPushStatus] = useState(() => {
     if (typeof Notification === 'undefined' || !('PushManager' in window)) return 'unsupported';
     return Notification.permission;
@@ -84,25 +85,31 @@ export default function Sync({ onConnect, onRemoteChanges }) {
     }
   }, []);
 
-  const handlePurchase = async () => {
+  const startCheckout = async (renewing, country) => {
     try {
       setError('');
-      const { sessionUrl } = await createCheckout();
+      const { sessionUrl } = renewing ? await renewSubscription(country) : await createCheckout(country);
       window.location.href = sessionUrl;
     } catch (err) {
       setError(err.message);
     }
   };
 
-  const handleRenew = async () => {
+  // Some countries have to be chosen before the payment page.
+  const beginCheckout = async (renewing) => {
     try {
       setError('');
-      const { sessionUrl } = await renewSubscription();
-      window.location.href = sessionUrl;
+      const countries = await getCheckoutCountries({ renewing });
+      if (!countries) return startCheckout(renewing);
+      const guess = navigator.language.split('-')[1]?.toUpperCase();
+      setBuying({ renewing, countries, country: countries.includes(guess) ? guess : '' });
+      setView('country');
     } catch (err) {
       setError(err.message);
     }
   };
+  const handlePurchase = () => beginCheckout(false);
+  const handleRenew = () => beginCheckout(true);
 
   // Self-host: create space on custom server
   const handleSelfHost = async (url) => {
@@ -217,6 +224,32 @@ export default function Sync({ onConnect, onRemoteChanges }) {
             <ActionButton onClick={() => onConnect?.()}>Done</ActionButton>
           </Actions>
         )}
+      </Container>
+    );
+  }
+
+  if (view === 'country' && buying) {
+    const names = new Intl.DisplayNames(['en'], { type: 'region' });
+    const options = buying.countries.map(code => [code, names.of(code)]).sort((a, b) => a[1].localeCompare(b[1]));
+    return (
+      <Container>
+        <Subtitle>Which country do you live in?</Subtitle>
+        <CountrySelect
+          aria-label="Country"
+          value={buying.country}
+          onChange={e => setBuying({ ...buying, country: e.target.value })}
+        >
+          <option value="">Choose...</option>
+          {options.map(([code, name]) => <option key={code} value={code}>{name}</option>)}
+        </CountrySelect>
+        <Subtitle>Is your country missing? We cannot sell there yet.</Subtitle>
+        {error && <ErrorText>{error}</ErrorText>}
+        <Actions>
+          <ActionButton disabled={!buying.country} onClick={() => startCheckout(buying.renewing, buying.country)}>
+            Continue to payment
+          </ActionButton>
+          <ActionButtonSecondary onClick={() => { setError(''); setBuying(null); setView('main'); }}>Back</ActionButtonSecondary>
+        </Actions>
       </Container>
     );
   }
@@ -507,6 +540,19 @@ export default function Sync({ onConnect, onRemoteChanges }) {
 
 const Container = styled.div`
   padding: 1rem 1.25rem;
+`;
+
+const CountrySelect = styled.select`
+  display: block;
+  width: 100%;
+  margin: 0.75rem 0;
+  padding: 0.75rem;
+  background: #333;
+  color: white;
+  border: 1px solid #555;
+  border-radius: 0.5rem;
+  font-family: inherit;
+  font-size: 1rem;
 `;
 
 const PriceNote = styled.div`

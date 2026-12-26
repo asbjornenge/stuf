@@ -132,13 +132,22 @@ export async function shareNotes(content, shareId) {
   });
 }
 
-export async function renewSubscription() {
+// Countries sync is sold in, or null when there is no need to ask.
+export async function getCheckoutCountries({ renewing } = {}) {
+  const server = renewing ? getSyncConfig().serverUrl : HOSTED_SYNC_URL;
+  const res = await fetch(`${server}/api/checkout/countries`);
+  if (!res.ok) return null; // older server
+  return (await res.json()).countries;
+}
+
+export async function renewSubscription(country) {
   const appUrl = window.location.origin;
   const data = await apiFetch('/renew', {
     method: 'POST',
     body: JSON.stringify({
       successUrl: `${appUrl}?renew=success&session_id={CHECKOUT_SESSION_ID}`,
       cancelUrl: `${appUrl}?renew=cancel`,
+      country,
     }),
   });
   return data;
@@ -169,7 +178,7 @@ export async function createSelfHostedSpace(serverUrl) {
   return { serverUrl: url, pairingToken };
 }
 
-export async function createCheckout() {
+export async function createCheckout(country) {
   const appUrl = window.location.origin;
   const res = await fetch(`${HOSTED_SYNC_URL}/api/spaces/checkout`, {
     method: 'POST',
@@ -177,6 +186,7 @@ export async function createCheckout() {
     body: JSON.stringify({
       successUrl: `${appUrl}?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
       cancelUrl: `${appUrl}?checkout=cancel`,
+      country,
     }),
   });
   if (!res.ok) {
