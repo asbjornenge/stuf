@@ -198,7 +198,7 @@ export default function Sync({ onConnect, onRemoteChanges }) {
   if (view === 'paired') {
     return (
       <Container>
-        <Status>Connected</Status>
+        <Status $ok>Connected</Status>
         <Subtitle>Sync is set up and running</Subtitle>
         {pushStatus === 'default' && (
           <Actions>
@@ -225,7 +225,8 @@ export default function Sync({ onConnect, onRemoteChanges }) {
     const config = getSyncConfig();
     return (
       <Container>
-        <Status>Sync configured</Status>
+        {/* Only claims a connection when the server has answered. */}
+        {spaceInfo ? <Status $ok>Connected</Status> : <Status>{error ? 'Not connected' : 'Connecting...'}</Status>}
         <ServerUrl>{config?.serverUrl}</ServerUrl>
         {spaceInfo && (
           <SpaceInfoSection>
@@ -491,6 +492,7 @@ export default function Sync({ onConnect, onRemoteChanges }) {
         <ActionButton onClick={handlePurchase}>
           Purchase Sync & Backup
         </ActionButton>
+        <PriceNote>$20 per year for all your devices and your AI agent. Cancel any time.</PriceNote>
         <Divider><DividerLine /><DividerText>or</DividerText><DividerLine /></Divider>
         <ActionButtonSecondary onClick={() => setView('self-host')}>
           Self-host Sync Server
@@ -507,8 +509,15 @@ const Container = styled.div`
   padding: 1rem 1.25rem;
 `;
 
+const PriceNote = styled.div`
+  color: #888;
+  font-size: 0.8125rem;
+  text-align: center;
+  margin-top: -0.25rem;
+`;
+
 const Status = styled.div`
-  color: inherit;
+  color: ${p => p.$ok ? '#4cd964' : 'inherit'};
   font-size: 1rem;
   font-weight: 600;
   margin-bottom: 0.25rem;

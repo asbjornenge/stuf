@@ -48,7 +48,8 @@ export default forwardRef(function TaskList(props, ref) {
   const [appReady, setAppReady] = useState(false);
   const [editingTaskId, setEditingTaskId] = useState(null);
   const [addButtonAnimating, setAddButtonAnimating] = useState(false);
-  const [isSyncOpen, setIsSyncOpen] = useState(false);
+  // stufapp.net links straight to the Sync page with ?sync
+  const [isSyncOpen, setIsSyncOpen] = useState(() => new URLSearchParams(window.location.search).has('sync'));
   const [isActivityOpen, setIsActivityOpen] = useState(false);
   const [isBackupOpen, setIsBackupOpen] = useState(false);
   const [isSupportOpen, setIsSupportOpen] = useState(false);
@@ -292,6 +293,12 @@ export default forwardRef(function TaskList(props, ref) {
   }, []);
 
   useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('sync')) {
+      url.searchParams.delete('sync');
+      window.history.replaceState({}, '', url);
+    }
+
     const initialize = async () => {
       // Check if migration is needed — show migration UI
       const needsMig = await needsMigration();

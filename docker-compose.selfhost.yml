@@ -1,0 +1,46 @@
+# Your own sync server, for one person:
+#
+#   docker compose -f docker-compose.selfhost.yml up -d
+#
+# Then open the app, go to Settings > Sync > Self-host Sync Server, and enter
+# the server's address. From other devices the address must be https, so put
+# the server behind a reverse proxy with a certificate. On the same machine
+# http://localhost:3000 works as it is.
+#
+# Update with: git pull && docker compose -f docker-compose.selfhost.yml up -d --build
+# Back up the `db` volume. Without your devices it is of no use: only they
+# have the encryption key.
+name: stuf-selfhost
+
+services:
+  sync:
+    build: ./sync
+    restart: unless-stopped
+    ports:
+      - "${PORT:-3000}:3000"
+    environment:
+      MODE: standalone
+      PORT: "3000"
+      DATABASE_URL: postgresql://stuf:stuf@db:5432/stuf
+      VAPID_CONTACT: ${VAPID_CONTACT:-mailto:you@example.com}
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db: # only reachable from the sync container
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: stuf
+      POSTGRES_PASSWORD: stuf
+      POSTGRES_DB: stuf
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U stuf"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  db:

@@ -4,15 +4,16 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#1c1c1e" />
-    <meta name="description" content="stꝋf — A beautiful, open source to-do app that works everywhere. Offline-first, encrypted sync, snappy design." />
+    <meta name="description" content="stꝋf is an open source to-do app that works offline and syncs with end-to-end encryption. Share one list with your devices and your AI agent." />
     <meta property="og:title" content="stꝋf — Your stuff, organized" />
-    <meta property="og:description" content="A beautiful, open source to-do app that works everywhere. Offline-first, encrypted sync, snappy design." />
+    <meta property="og:description" content="stꝋf is an open source to-do app that works offline and syncs with end-to-end encryption. Share one list with your devices and your AI agent." />
     <meta property="og:image" content="https://stufapp.net/stuf-social-preview.png" />
     <meta property="og:url" content="https://stufapp.net" />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
-    <title>stꝋf — Your stuff, organized</title>
+    <link rel="canonical" href="https://stufapp.net/" />
+    <title>stꝋf — open source to-do app with encrypted sync, for you and your AI agent</title>
     <link rel="stylesheet" href="/src/style.css" />
     <script src="https://unpkg.com/lucide@latest"></script>
   </head>
@@ -24,6 +25,7 @@
           <span>stꝋf</span>
         </a>
         <div class="nav-links">
+          <a href="#pricing" class="nav-link">Pricing</a>
           <a href="https://github.com/asbjornenge/stuf" target="_blank" rel="noopener" class="nav-link">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/></svg>
             GitHub
@@ -35,7 +37,7 @@
 
     <section class="hero">
       <div class="hero-inner">
-        <div class="hero-badge">Open Source · Free · Private</div>
+        <div class="hero-badge">Open source · Free app · Private</div>
         <h1 class="hero-title">
           Your <span class="gradient-text">stꝋf</span>,<br/>organized.
         </h1>
@@ -77,7 +79,7 @@
             <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
           </div>
           <h3>End-to-end encrypted</h3>
-          <p>Your data is encrypted on your device before it ever leaves. Not even the server can read your tasks.</p>
+          <p>Your data is encrypted on your device before it ever leaves. The server only stores encrypted tasks. If you set a reminder, that task's title is sent so we can notify you.</p>
         </div>
         <div class="feature-card">
           <div class="feature-icon">
@@ -107,7 +109,7 @@
       <div class="showcase-inner">
         <div class="showcase-text">
           <h2>Designed to feel <span class="gradient-text">snappy</span></h2>
-          <p>Every interaction is instant. Tap to add, swipe to complete, long-press to reorder. Smooth animations throughout — no loading spinners, no waiting.</p>
+          <p>Every interaction is instant. Tap to add, tick to complete, long-press to reorder. Smooth animations throughout — no loading spinners, no waiting.</p>
           <ul class="showcase-list">
             <li>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#E85D24" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m9 12 2 2 4-4"/></svg>
@@ -140,7 +142,52 @@
       </div>
     </section>
 
-    <section class="self-host">
+    <section class="pricing" id="pricing">
+      <div class="pricing-inner">
+        <h2>The app is <span class="gradient-text">free</span>. Sync is $20 a year.</h2>
+        <p>No ads and no account. Paid sync is what keeps stꝋf going.</p>
+        <div class="pricing-cards">
+          <div class="pricing-card">
+            <h3>App</h3>
+            <div class="pricing-price">Free</div>
+            <p>Everything you need on one device.</p>
+            <ul>
+              <li><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#E85D24" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m9 12 2 2 4-4"/></svg><span>Projects, tags, notes and checklists</span></li>
+              <li><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#E85D24" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m9 12 2 2 4-4"/></svg><span>Works offline</span></li>
+              <li><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#E85D24" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m9 12 2 2 4-4"/></svg><span>No sign-up</span></li>
+            </ul>
+            <a href="https://app.stufapp.net" class="btn btn-secondary">Open stꝋf</a>
+          </div>
+          <div class="pricing-card pricing-card-main">
+            <h3>Sync &amp; Backup</h3>
+            <div class="pricing-price">$20 <span>per year</span></div>
+            <p>We run the server. Set up in a minute.</p>
+            <ul>
+              <li><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#E85D24" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m9 12 2 2 4-4"/></svg><span>All your devices, no limit</span></li>
+              <li><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#E85D24" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m9 12 2 2 4-4"/></svg><span>End-to-end encrypted, with a copy on our server</span></li>
+              <li><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#E85D24" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m9 12 2 2 4-4"/></svg><span>Reminders as push notifications</span></li>
+              <li><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#E85D24" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m9 12 2 2 4-4"/></svg><span>Your AI agent on the same list</span></li>
+              <li><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#E85D24" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m9 12 2 2 4-4"/></svg><span>See what each device did, and undo it</span></li>
+            </ul>
+            <a href="https://app.stufapp.net/?sync" class="btn btn-primary">Get Sync</a>
+          </div>
+          <div class="pricing-card">
+            <h3>Self-host</h3>
+            <div class="pricing-price">Free</div>
+            <p>The same sync, on your own server.</p>
+            <ul>
+              <li><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#E85D24" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m9 12 2 2 4-4"/></svg><span>Open source (AGPL-3.0)</span></li>
+              <li><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#E85D24" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m9 12 2 2 4-4"/></svg><span>Docker and PostgreSQL</span></li>
+              <li><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#E85D24" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m9 12 2 2 4-4"/></svg><span>You look after it</span></li>
+            </ul>
+            <a href="#self-host" class="btn btn-secondary">How to</a>
+          </div>
+        </div>
+        <p class="pricing-note">Renews yearly until you cancel, which you can do in the app at any time. VAT is added for customers in Norway. Questions? <a href="mailto:support@stufapp.net">support@stufapp.net</a></p>
+      </div>
+    </section>
+
+    <section class="self-host" id="self-host">
       <div class="self-host-inner">
         <h2>Self-host in <span class="gradient-text">minutes</span></h2>
         <p>Run your own sync server with Docker. Your data, your infrastructure, your rules.</p>
@@ -148,8 +195,7 @@
           <code><span class="code-comment"># Clone and run</span>
 git clone https://github.com/asbjornenge/stuf
 cd stuf
-cp .env.example .env
-docker compose up -d</code>
+docker compose -f docker-compose.selfhost.yml up -d</code>
         </div>
         <div class="self-host-cards">
           <div class="self-host-card">
@@ -160,7 +206,7 @@ docker compose up -d</code>
           <div class="self-host-card">
             <div class="self-host-card-icon"><i data-lucide="lock-keyhole"></i></div>
             <h4>Zero knowledge</h4>
-            <p>The server never sees your data. All encryption happens client-side.</p>
+            <p>Tasks are encrypted on your devices. The server cannot read them.</p>
           </div>
           <div class="self-host-card">
             <div class="self-host-card-icon"><i data-lucide="qr-code"></i></div>
@@ -177,7 +223,7 @@ docker compose up -d</code>
         <p>Let your AI assistant manage your tasks. stuf ships with an MCP server that connects to Claude and other AI tools.</p>
         <div class="code-block">
           <code><span class="code-comment"># Add to Claude Code</span>
-claude mcp add stuf -- npx stuf-mcp</code>
+claude mcp add stuf -- npx -y stuf-mcp@latest</code>
         </div>
         <div class="self-host-cards">
           <div class="self-host-card">
@@ -188,12 +234,12 @@ claude mcp add stuf -- npx stuf-mcp</code>
           <div class="self-host-card">
             <div class="self-host-card-icon"><i data-lucide="refresh-cw"></i></div>
             <h4>Full sync</h4>
-            <p>AI changes sync instantly to all your devices via encrypted sync.</p>
+            <p>What your agent does shows up on all your devices at once.</p>
           </div>
           <div class="self-host-card">
             <div class="self-host-card-icon"><i data-lucide="list-checks"></i></div>
             <h4>Everything you need</h4>
-            <p>Tasks, checklists, notes, tags, projects, reminders — all from your AI.</p>
+            <p>Tasks, checklists, notes, tags, projects and reminders. You can see what your agent did, and undo it.</p>
           </div>
         </div>
       </div>
@@ -203,7 +249,7 @@ claude mcp add stuf -- npx stuf-mcp</code>
       <div class="cta-inner">
         <img src="/stof_rune.svg" alt="stꝋf" class="cta-rune" />
         <h2>Get your stꝋf together</h2>
-        <p>Free. Open source. No sign-up required.</p>
+        <p>Free to use. Open source. No sign-up required.</p>
         <a href="https://app.stufapp.net" class="btn btn-primary btn-large">Open stꝋf</a>
       </div>
     </section>

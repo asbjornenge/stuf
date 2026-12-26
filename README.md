@@ -15,6 +15,26 @@ Open-source, offline-first to-do app with encrypted sync.
 
 ---
 
+## Get it
+
+| | |
+|---|---|
+| **App** | Free, on one device: [app.stufapp.net](https://app.stufapp.net) |
+| **Sync & Backup** | $20 per year. All your devices and your AI agent, end-to-end encrypted, on our server: [get it in the app](https://app.stufapp.net/?sync) |
+| **Self-host** | Free. Run the sync server yourself, see below |
+
+### Self-host
+
+```bash
+git clone https://github.com/asbjornenge/stuf
+cd stuf
+docker compose -f docker-compose.selfhost.yml up -d
+```
+
+Then enter the server's address in the app under Settings → Sync → Self-host Sync Server. Other devices need an `https` address, so put it behind a reverse proxy with a certificate.
+
+---
+
 ## Development
 
 All services are configured via a single `.env` file at the root:
@@ -116,7 +136,7 @@ stuf is AI-ready via [MCP](https://modelcontextprotocol.io). Let your AI assista
 ### Quick setup
 
 ```bash
-claude mcp add stuf -- npx stuf-mcp
+claude mcp add stuf -- npx -y stuf-mcp@latest
 ```
 
 Then call the `pair` tool to connect via QR code from the stuf app, or `redeem` if you have a prepaid token.
