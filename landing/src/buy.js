@@ -22,6 +22,10 @@ async function load() {
   message.textContent = 'Is your country missing? We cannot sell there yet.';
 }
 
+// Norwegian consumers must get this in Norwegian too.
+const localize = () => { document.getElementById('norsk').hidden = select.value !== 'NO'; };
+select.addEventListener('change', localize);
+
 form.addEventListener('submit', async (e) => {
   e.preventDefault();
   ready(false);
@@ -37,4 +41,4 @@ form.addEventListener('submit', async (e) => {
 // Coming back from the payment page may show this page as it was left.
 window.addEventListener('pageshow', (e) => { if (e.persisted) { ready(true); message.textContent = ''; } });
 
-load().then(() => ready(true)).catch(err => { message.textContent = err.message; });
+load().then(() => { ready(true); localize(); }).catch(err => { message.textContent = err.message; });

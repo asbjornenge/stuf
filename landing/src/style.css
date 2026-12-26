@@ -708,3 +708,5 @@ a {
 .guide .key-line code { white-space: pre-wrap; overflow-wrap: anywhere; }
 .buy .buy-check { display: flex; gap: 0.625rem; align-items: flex-start; font-weight: 400; margin: 0 0 1.25rem; cursor: pointer; }
 .buy-check input { margin-top: 0.25rem; width: 1.125rem; height: 1.125rem; flex-shrink: 0; accent-color: var(--coral); }
+.buy-local { border-left: 3px solid var(--coral); padding-left: 1rem; margin-bottom: 1.25rem; font-size: 0.9375rem; }
+.buy .buy-local a { color: var(--blue); }
