@@ -109,7 +109,8 @@ function withdrawUntil(created) {
 
 const TOO_LATE = 'The 14 days have passed. Write to support@stufapp.net if something is wrong.';
 
-async function refundAll(paymentIntent) {
+// Pay everything back. Safe to repeat.
+export async function refundAll(paymentIntent) {
   try {
     await stripe.refunds.create({ payment_intent: paymentIntent }, { idempotencyKey: `withdraw-${paymentIntent}` });
   } catch (err) {
@@ -117,22 +118,35 @@ async function refundAll(paymentIntent) {
   }
 }
 
-// Pay everything back and end the subscription now. Safe to repeat.
-export async function withdrawSubscription(subscriptionId) {
-  if (!stripe) throw new Error('Payments not configured');
-  const sub = await stripe.subscriptions.retrieve(subscriptionId, { expand: ['latest_invoice.payments'] });
-  if (!withdrawUntil(sub.created)) throw new PaymentError(TOO_LATE, 403);
-  const paid = sub.latest_invoice?.payments?.data?.filter(p => p.status === 'paid' && p.payment?.payment_intent) || [];
-  if (paid.length === 0) throw new Error(`No payment to refund for ${subscriptionId}`);
-  for (const { payment } of paid) await refundAll(payment.payment_intent.id || payment.payment_intent);
+// End a subscription now, not at the end of the year. Safe to repeat.
+export async function endSubscription(subscriptionId) {
+  const sub = await stripe.subscriptions.retrieve(subscriptionId);
   if (sub.status !== 'canceled') await stripe.subscriptions.cancel(subscriptionId);
 }
 
-export async function withdrawKey(sessionId) {
+// What is needed to withdraw from a purchase. Throws when it is too late.
+export async function getSubscriptionPurchase(subscriptionId) {
+  if (!stripe) throw new Error('Payments not configured');
+  const sub = await stripe.subscriptions.retrieve(subscriptionId, { expand: ['latest_invoice.payments'] });
+  if (!withdrawUntil(sub.created)) throw new PaymentError(TOO_LATE, 403);
+  const invoice = sub.latest_invoice;
+  const paymentIntents = (invoice?.payments?.data || [])
+    .filter(p => p.status === 'paid' && p.payment?.payment_intent)
+    .map(p => p.payment.payment_intent.id || p.payment.payment_intent);
+  if (paymentIntents.length === 0) throw new Error(`No payment to refund for ${subscriptionId}`);
+  return {
+    kind: 'subscription', orderId: sub.id, boughtAt: new Date(sub.created * 1000), paymentIntents,
+    amount: invoice.amount_paid ?? null, currency: invoice.currency ?? null,
+  };
+}
+
+export async function getKeyPurchase(sessionId) {
   const purchase = await verifyKeyCheckout(sessionId);
   if (!purchase.withdrawUntil) throw new PaymentError(TOO_LATE, 403);
-  await refundAll(purchase.paymentIntent);
-  return purchase;
+  return {
+    kind: 'key', orderId: purchase.sessionId, boughtAt: purchase.boughtAt, paymentIntents: [purchase.paymentIntent],
+    amount: purchase.amount, currency: purchase.currency,
+  };
 }
 
 // --- Keys: one prepaid year, bought once, for an agent to redeem ---
@@ -175,5 +189,8 @@ export async function verifyKeyCheckout(sessionId) {
     sessionId: session.id,
     paymentIntent: session.payment_intent?.id || null,
     withdrawUntil: withdrawUntil(session.created),
+    boughtAt: new Date(session.created * 1000),
+    amount: session.amount_total ?? null,
+    currency: session.currency ?? null,
   };
 }

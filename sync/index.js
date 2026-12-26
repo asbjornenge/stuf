@@ -20,7 +20,8 @@ import pushRoutes from './routes/push.js';
 import spacesRoutes from './routes/spaces.js';
 import webhookRoutes from './routes/webhook.js';
 import keysRoutes from './routes/keys.js';
-import { createCheckoutSession, verifyCheckoutSession, getSubscriptionDetails, cancelSubscription, withdrawSubscription, checkoutCountries } from './payments.js';
+import { createCheckoutSession, verifyCheckoutSession, getSubscriptionDetails, cancelSubscription, getSubscriptionPurchase, checkoutCountries } from './payments.js';
+import { withdraw, readForm } from './withdrawals.js';
 import { PAYMENTS_ENABLED } from './config.js';
 import { startScheduler } from './scheduler.js';
 import { marked } from 'marked';
@@ -189,9 +190,10 @@ async function main() {
     if (!device) return res.status(401).json({ error: 'Unauthorized' });
     const space = await getSpace(device.space_id);
     if (!space?.stripe_subscription_id) return res.status(400).json({ error: 'No subscription' });
-    await withdrawSubscription(space.stripe_subscription_id);
+    const form = readForm(req.body);
+    const receipt = await withdraw(await getSubscriptionPurchase(space.stripe_subscription_id), form);
     await setSubscriptionStatus(space.id, 'canceled');
-    res.json({ ok: true });
+    res.json(receipt);
   });
 
   // Which countries we sell to. null: no need to ask.

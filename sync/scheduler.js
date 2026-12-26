@@ -2,6 +2,7 @@ import * as Sentry from '@sentry/node';
 import webpush from 'web-push';
 import { VAPID_CONTACT, COMPACT_AFTER_DAYS } from './config.js';
 import { getDueReminders, markReminderSent, getPushSubscriptionsForSpace, deletePushSubscription, getServerConfig, getSpacesWithSnapshot, compactChanges } from './db.js';
+import { finishWithdrawals } from './withdrawals.js';
 
 // Compaction: once a day, delete changes that are already contained in a
 // space's snapshot and older than COMPACT_AFTER_DAYS. Off unless configured.
@@ -72,6 +73,7 @@ async function sendDueReminders() {
 }
 
 export async function startScheduler() {
+  setInterval(() => finishWithdrawals().catch(err => console.warn('Withdrawals:', err.message)), 60000);
   startCompaction();
   const vapidPublic = await getServerConfig('vapid_public_key');
   const vapidPrivate = await getServerConfig('vapid_private_key');

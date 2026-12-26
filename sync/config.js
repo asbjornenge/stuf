@@ -18,6 +18,9 @@ export const STRIPE_MANAGED_PAYMENTS = config('STRIPE_MANAGED_PAYMENTS', 'false'
 export const STRIPE_KEY_PRICE_ID = config('STRIPE_KEY_PRICE_ID', '');
 export const KEY_SECRET = config('KEY_SECRET', '');
 export const SITE_URL = config('SITE_URL', 'https://stufapp.net').replace(/\/+$/, '');
+// For confirming withdrawals. Selling to consumers requires it.
+export const SMTP_URL = config('SMTP_URL', '');
+export const MAIL_FROM = config('MAIL_FROM', 'stuf <support@stufapp.net>');
 export const BODY_LIMIT = config('BODY_LIMIT', '50mb');
 // Change-log compaction: delete changes already contained in a space's
 // snapshot once they are older than this many days. 0 disables compaction.

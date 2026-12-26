@@ -283,6 +283,36 @@ export async function revokePurchasedKey(paymentIntent) {
   for (const row of rows) await revokeByTokenHash(row.prepaid_token_hash);
 }
 
+// --- Withdrawals ---
+
+// Register a withdrawal. The first one for an order counts.
+export async function addWithdrawal({ orderId, kind, paymentIntents, boughtAt, amount, currency, name, email, statement }) {
+  await pool.query(
+    `INSERT INTO withdrawals (order_id, kind, payment_intents, bought_at, amount, currency, name, email, statement)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (order_id) DO NOTHING`,
+    [orderId, kind, paymentIntents, boughtAt, amount, currency, name, email, statement]
+  );
+  const { rows } = await pool.query('SELECT * FROM withdrawals WHERE order_id = $1', [orderId]);
+  return rows[0];
+}
+
+export async function getOpenWithdrawals() {
+  const { rows } = await pool.query(
+    "SELECT * FROM withdrawals WHERE (confirmed_at IS NULL OR refunded_at IS NULL) AND received_at < now() - interval '20 seconds' ORDER BY id"
+  );
+  return rows;
+}
+
+export async function markWithdrawal(id, column) {
+  if (!['confirmed_at', 'refunded_at'].includes(column)) throw new Error(`Unknown column ${column}`);
+  await pool.query(`UPDATE withdrawals SET ${column} = now() WHERE id = $1`, [id]);
+}
+
+export async function countWithdrawalAttempt(id) {
+  const { rows } = await pool.query('UPDATE withdrawals SET attempts = attempts + 1 WHERE id = $1 RETURNING attempts', [id]);
+  return rows[0].attempts;
+}
+
 // For scripts, so the process can exit.
 export async function closeDB() {
   await pool.end();

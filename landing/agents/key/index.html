@@ -47,11 +47,16 @@
           <h2>Changed your mind?</h2>
           <p>Until <span id="until"></span> you can withdraw from the purchase and get all your money back. The key stops working at once, also if it is in use.</p>
           <button id="withdraw-start" class="btn btn-secondary">Withdraw from contract here</button>
-          <div id="withdraw-confirm" class="buy" hidden>
-            <p>You withdraw from the purchase of this stꝋf key, and get everything back to the card or account you paid with, within 14 days. Tasks already on your devices stay there.</p>
+          <form id="withdraw-confirm" class="buy" hidden>
+            <p>You withdraw from the purchase of this stꝋf key, and get everything back to the card or account you paid with, within 14 days. Tasks already on your devices stay there. You do not have to say why.</p>
+            <label for="withdraw-name">Your name</label>
+            <input id="withdraw-name" autocomplete="name" maxlength="200" required />
+            <label for="withdraw-email">Where we send the confirmation</label>
+            <input id="withdraw-email" type="email" autocomplete="email" maxlength="254" required />
             <button id="withdraw-yes" class="btn btn-primary">Confirm withdrawal</button>
-            <button id="withdraw-no" class="btn btn-secondary">Keep the key</button>
-          </div>
+            <button id="withdraw-no" type="button" class="btn btn-secondary">Keep the key</button>
+            <p id="withdraw-error" class="buy-message" role="alert"></p>
+          </form>
         </section>
       </div>
     </main>

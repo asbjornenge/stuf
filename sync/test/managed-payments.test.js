@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
+import { createServer as createTcpServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import Stripe from 'stripe';
 
@@ -18,7 +19,35 @@ const WEBHOOK_SECRET = 'whsec_test';
 const sessions = new Map();
 let created = null;
 let calls = [];
-let stripe, server, url;
+let stripe, server, url, smtp;
+const mails = [];
+let refuseMail = false;
+let refuseRefunds = false;
+
+const FORM = { name: 'Kari Nordmann', email: 'kari@example.com' };
+
+// Just enough of a mail server to read what is sent.
+function fakeSmtp() {
+  return createTcpServer(socket => {
+    let data = null;
+    let buffer = '';
+    socket.on('error', () => {});
+    socket.write('220 test\r\n');
+    socket.on('data', chunk => {
+      buffer += chunk;
+      for (let i; (i = buffer.indexOf('\r\n')) >= 0;) {
+        const line = buffer.slice(0, i);
+        buffer = buffer.slice(i + 2);
+        if (data !== null) {
+          if (line === '.') { mails.push(data); data = null; socket.write('250 ok\r\n'); } else data += `${line}\n`;
+        } else if (/^DATA/i.test(line)) { data = ''; socket.write('354 go\r\n'); }
+        else if (/^QUIT/i.test(line)) socket.end('221 bye\r\n');
+        else if (/^MAIL/i.test(line) && refuseMail) socket.write('451 try later\r\n');
+        else socket.write('250 ok\r\n');
+      }
+    });
+  }).listen(0, '127.0.0.1');
+}
 
 const call = async (path, { body, token, headers } = {}) => {
   const res = await fetch(url + path, {
@@ -57,7 +86,10 @@ before(async () => {
     res.setHeader('Content-Type', 'application/json');
     const path = new URL(req.url, 'http://x').pathname;
     calls.push(`${req.method} ${path} ${body}`);
-    if (path === '/v1/refunds') return res.end('{"id":"re_1"}');
+    if (path === '/v1/refunds') {
+      if (refuseRefunds) { res.statusCode = 400; return res.end('{"error":{"message":"no"}}'); }
+      return res.end('{"id":"re_1"}');
+    }
     if (req.method === 'DELETE') return res.end('{}');
     if (req.method === 'POST') {
       created = new URLSearchParams(body);
@@ -68,6 +100,8 @@ before(async () => {
     res.end(JSON.stringify(session));
   }).listen(0, '127.0.0.1');
   await new Promise(r => stripe.once('listening', r));
+  smtp = fakeSmtp();
+  await new Promise(r => smtp.once('listening', r));
   const probe = createServer().listen(0);
   await new Promise(r => probe.once('listening', r));
   const { port } = probe.address();
@@ -80,6 +114,7 @@ before(async () => {
       STRIPE_SECRET_KEY: 'sk_test_fake', STRIPE_PRICE_ID: 'price_year', STRIPE_KEY_PRICE_ID: 'price_key',
       STRIPE_WEBHOOK_SECRET: WEBHOOK_SECRET, STRIPE_MANAGED_PAYMENTS: 'true', KEY_SECRET: 'test-secret',
       SITE_URL: 'https://site.test/', FAKE_STRIPE_PORT: String(stripe.address().port),
+      SMTP_URL: `smtp://127.0.0.1:${smtp.address().port}`,
     },
     stdio: 'ignore',
   });
@@ -89,7 +124,7 @@ before(async () => {
   }
 });
 
-after(() => { server?.kill(); stripe?.close(); stripe?.closeAllConnections(); });
+after(() => { server?.kill(); stripe?.close(); stripe?.closeAllConnections(); smtp?.close(); });
 
 test('sells only where Stripe takes care of the tax', { skip }, async () => {
   const { countries } = (await call('/api/checkout/countries')).body;
@@ -195,14 +230,23 @@ test('a key can be withdrawn from for 14 days', { skip }, async () => {
   await call('/api/pair', { body: { pairingToken: token, deviceToken } });
 
   calls = [];
-  assert.equal((await call(`/api/keys/${session.id}/withdraw`, { body: {} })).status, 200);
+  mails.length = 0;
+  assert.equal((await call(`/api/keys/${session.id}/withdraw`, { body: {} })).status, 400);
+  assert.equal((await call(`/api/keys/${session.id}/withdraw`, { body: { name: 'K', email: 'a@b.no, c@d.no' } })).status, 400);
+  const answer = await call(`/api/keys/${session.id}/withdraw`, { body: FORM });
+  assert.equal(answer.status, 200);
+  assert.ok(Math.abs(Date.parse(answer.body.receivedAt) - Date.now()) < 60000);
+  assert.equal(mails.length, 1);
+  for (const part of ['Subject: We have received your withdrawal', 'To: kari@example.com', 'Name: Kari Nordmann', session.id, 'I withdraw from my contract', 'UTC', 'within 14 days']) {
+    assert.ok(mails[0].replace(/=\n/g, '').includes(part), part);
+  }
   assert.ok(calls.some(c => c.startsWith('POST /v1/refunds') && c.includes(session.payment_intent.id)));
   assert.equal((await call('/api/space-info', { token: deviceToken })).body.active, false);
 
   const old = keySession({ created: now() - 16 * 86400 });
   calls = [];
   assert.equal((await call(`/api/keys/${old.id}`)).body.withdrawUntil, null);
-  assert.equal((await call(`/api/keys/${old.id}/withdraw`, { body: {} })).status, 403);
+  assert.equal((await call(`/api/keys/${old.id}/withdraw`, { body: FORM })).status, 403);
   assert.ok(!calls.some(c => c.includes('refunds')));
 });
 
@@ -225,13 +269,33 @@ test('a subscription can be withdrawn from for 14 days', { skip }, async () => {
   assert.ok((await fresh.info()).subscription.withdrawUntil > Date.now());
   assert.equal((await call('/api/subscription/withdraw', { body: {} })).status, 401);
   calls = [];
-  assert.equal((await call('/api/subscription/withdraw', { token: fresh.token, body: {} })).status, 200);
+  assert.equal((await call('/api/subscription/withdraw', { token: fresh.token, body: FORM })).status, 200);
   assert.ok(calls.some(c => c.startsWith('POST /v1/refunds') && c.includes(fresh.sub.latest_invoice.payments.data[0].payment.payment_intent)));
   assert.ok(calls.some(c => c.startsWith(`DELETE /v1/subscriptions/${fresh.sub.id}`)));
   assert.equal((await fresh.info()).active, false);
 
   const old = await buy(now() - 40 * 86400);
   assert.equal((await old.info()).subscription.withdrawUntil, null);
-  assert.equal((await call('/api/subscription/withdraw', { token: old.token, body: {} })).status, 403);
+  assert.equal((await call('/api/subscription/withdraw', { token: old.token, body: FORM })).status, 403);
   assert.equal((await old.info()).active, true);
+});
+
+test('a withdrawal counts and is finished later, though mail and Stripe are down', { skip }, async () => {
+  const session = keySession();
+  const { token } = (await call(`/api/keys/${session.id}`)).body;
+  const deviceToken = randomUUID();
+  await call('/api/pair', { body: { pairingToken: token, deviceToken } });
+  mails.length = 0;
+  calls = [];
+  refuseMail = refuseRefunds = true;
+  assert.equal((await call(`/api/keys/${session.id}/withdraw`, { body: FORM })).status, 200);
+  assert.equal((await call('/api/space-info', { token: deviceToken })).body.active, false);
+  assert.equal(mails.length, 0);
+
+  // The server looks for unfinished ones every minute.
+  refuseMail = refuseRefunds = false;
+  calls = [];
+  for (let i = 0; i < 130 && !(mails.length && calls.some(c => c.includes('/v1/refunds'))); i++) await new Promise(r => setTimeout(r, 1000));
+  assert.equal(mails.length, 1);
+  assert.ok(calls.some(c => c.includes(session.payment_intent.id)));
 });

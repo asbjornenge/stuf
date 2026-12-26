@@ -124,6 +124,7 @@ Both need the database migrations, which run when the server starts.
 | `STRIPE_KEY_PRICE_ID`, `KEY_SECRET` | One-time price for a prepaid key, bought at `/agents/buy/`, and the secret keys are made from. Never change the secret: keys already sold could not be shown again |
 | `STRIPE_MANAGED_PAYMENTS` | `true` lets Stripe be the seller and handle tax. Prices must include tax, and only the countries in `countries.js` can buy |
 | `STRIPE_WEBHOOK_SECRET` | For `/api/stripe/webhook`. Events: `invoice.paid`, `invoice.payment_failed`, `customer.subscription.deleted`, `charge.refunded` |
+| `SMTP_URL`, `MAIL_FROM` | Mail server and sender for confirming withdrawals. Required by law when selling to consumers in the EU. Withdrawals are kept in the table `withdrawals` |
 | `SITE_URL` | Where the buyer returns to, default `https://stufapp.net` |
 
 ---

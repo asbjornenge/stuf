@@ -123,8 +123,8 @@ export async function deleteDevice(deviceId) {
 }
 
 // Within 14 days of buying: money back, and sync stops now.
-export async function withdrawSubscription() {
-  return apiFetch('/subscription/withdraw', { method: 'POST', body: '{}' });
+export async function withdrawSubscription({ name, email }) {
+  return apiFetch('/subscription/withdraw', { method: 'POST', body: JSON.stringify({ name, email }) });
 }
 
 export async function cancelSubscription() {

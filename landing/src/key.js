@@ -31,15 +31,21 @@ copy.addEventListener('click', async () => {
 const confirming = (on) => { $('withdraw-confirm').hidden = !on; $('withdraw-start').hidden = on; };
 $('withdraw-start').addEventListener('click', () => confirming(true));
 $('withdraw-no').addEventListener('click', () => confirming(false));
-$('withdraw-yes').addEventListener('click', async () => {
+$('withdraw-confirm').addEventListener('submit', async (e) => {
+  e.preventDefault();
   $('withdraw-yes').disabled = true;
+  $('withdraw-error').textContent = '';
   try {
-    await api(`/keys/${encodeURIComponent(session)}/withdraw`, {});
+    const { receivedAt, email } = await api(`/keys/${encodeURIComponent(session)}/withdraw`, {
+      name: $('withdraw-name').value,
+      email: $('withdraw-email').value,
+    });
     $('result').hidden = true;
-    message.textContent = `We have received your withdrawal, ${new Date().toLocaleString()}. All your money is on its way back to the card or account you paid with. You also get an email about the refund.`;
+    message.textContent = `We received your withdrawal ${new Date(receivedAt).toLocaleString()}, and are sending a confirmation to ${email}. All your money goes back to the card or account you paid with, within 14 days.`;
+    message.scrollIntoView({ block: 'center' });
   } catch (err) {
     $('withdraw-yes').disabled = false;
-    alert(err.message);
+    $('withdraw-error').textContent = err.message;
   }
 });
 

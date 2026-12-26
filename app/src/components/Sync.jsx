@@ -65,7 +65,7 @@ export default function Sync({ onConnect, onRemoteChanges }) {
   const [copyState, setCopyState] = useState('idle');
   const [synced, setSynced] = useState(isSyncing());
   const [spaceInfo, setSpaceInfo] = useState(null);
-  const [withdrawnAt, setWithdrawnAt] = useState(null);
+  const [withdrawal, setWithdrawal] = useState({ name: '', email: '' });
   const [buying, setBuying] = useState(null); // { renewing, countries, country }
   const [pushStatus, setPushStatus] = useState(() => {
     if (typeof Notification === 'undefined' || !('PushManager' in window)) return 'unsupported';
@@ -90,8 +90,7 @@ export default function Sync({ onConnect, onRemoteChanges }) {
     try {
       setError('');
       setLoading(true);
-      await withdrawSubscription();
-      setWithdrawnAt(new Date().toLocaleString());
+      setWithdrawal({ ...withdrawal, receipt: await withdrawSubscription(withdrawal) });
       setView('withdrawn');
     } catch (err) {
       setError(err.message);
@@ -303,11 +302,20 @@ export default function Sync({ onConnect, onRemoteChanges }) {
         <Status>Withdraw from the purchase</Status>
         <Subtitle>
           You get all your money back, to the card or account you paid with, within 14 days. Sync stops now, on all
-          devices. The tasks on each device stay there.
+          devices. The tasks on each device stay there. You do not have to say why.
         </Subtitle>
+        <Subtitle>You withdraw from: stuf Sync &amp; Backup, one year.</Subtitle>
+        <Field>
+          Your name
+          <input autoComplete="name" maxLength={200} value={withdrawal.name} onChange={e => setWithdrawal({ ...withdrawal, name: e.target.value })} />
+        </Field>
+        <Field>
+          Where we send the confirmation
+          <input type="email" autoComplete="email" maxLength={254} placeholder="you@example.com" value={withdrawal.email} onChange={e => setWithdrawal({ ...withdrawal, email: e.target.value })} />
+        </Field>
         {error && <ErrorText>{error}</ErrorText>}
         <Actions>
-          <ActionButton disabled={loading} onClick={handleWithdraw}>{loading ? 'Withdrawing...' : 'Confirm withdrawal'}</ActionButton>
+          <ActionButton disabled={loading || !withdrawal.name.trim() || !withdrawal.email.trim()} onClick={handleWithdraw}>{loading ? 'Withdrawing...' : 'Confirm withdrawal'}</ActionButton>
           <ActionButtonSecondary onClick={() => { setError(''); setView('main'); }}>Keep sync</ActionButtonSecondary>
         </Actions>
       </Container>
@@ -319,7 +327,8 @@ export default function Sync({ onConnect, onRemoteChanges }) {
       <Container>
         <Status>We have received your withdrawal</Status>
         <Subtitle>
-          {withdrawnAt}. All your money is on its way back. You also get an email about the refund.
+          Received {new Date(withdrawal.receipt.receivedAt).toLocaleString()}. We are sending a confirmation to{' '}
+          {withdrawal.receipt.email}. All your money goes back to the card or account you paid with, within 14 days.
         </Subtitle>
         <Actions><ActionButton onClick={() => setView('main')}>Done</ActionButton></Actions>
       </Container>
@@ -481,9 +490,12 @@ export default function Sync({ onConnect, onRemoteChanges }) {
               : 'Compact History'}
           </ActionButtonSecondary>
           {spaceInfo?.subscription?.withdrawUntil && spaceInfo.subscription.status !== 'canceled' && (
-            <ActionButtonSecondary onClick={() => { setError(''); setView('withdraw'); }}>
-              Withdraw from contract here (until {new Date(spaceInfo.subscription.withdrawUntil).toLocaleDateString()})
-            </ActionButtonSecondary>
+            <>
+              <ActionButtonSecondary onClick={() => { setError(''); setView('withdraw'); }}>
+                Withdraw from contract here
+              </ActionButtonSecondary>
+              <PriceNote>Until {new Date(spaceInfo.subscription.withdrawUntil).toLocaleDateString()} you can change your mind and get all your money back.</PriceNote>
+            </>
           )}
           <DisconnectButton onClick={handleDisconnect}>Disconnect</DisconnectButton>
         </Actions>
@@ -640,6 +652,27 @@ const SmallPrint = styled.p`
   margin: 0.75rem 0;
 
   a { color: #aaa; text-decoration: underline; }
+`;
+
+const Field = styled.label`
+  display: block;
+  color: #aaa;
+  font-size: 0.8125rem;
+  margin: 0.75rem 0;
+
+  input {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    margin-top: 0.25rem;
+    padding: 0.75rem;
+    background: #333;
+    color: white;
+    border: 1px solid #555;
+    border-radius: 0.5rem;
+    font-family: inherit;
+    font-size: 1rem;
+  }
 `;
 
 const StartNow = styled.label`

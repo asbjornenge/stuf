@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { createPurchasedKey, revokePurchasedKey } from '../db.js';
-import { createKeyCheckout, verifyKeyCheckout, withdrawKey, KEY_DAYS } from '../payments.js';
+import { createKeyCheckout, verifyKeyCheckout, getKeyPurchase, KEY_DAYS } from '../payments.js';
+import { withdraw, readForm } from '../withdrawals.js';
 
 const router = Router();
 
@@ -22,9 +23,11 @@ router.get('/:sessionId', async (req, res) => {
 
 // Change of mind within 14 days: money back, and the key stops working.
 router.post('/:sessionId/withdraw', async (req, res) => {
-  const { paymentIntent } = await withdrawKey(req.params.sessionId);
-  await revokePurchasedKey(paymentIntent);
-  res.json({ ok: true });
+  const form = readForm(req.body);
+  const purchase = await getKeyPurchase(req.params.sessionId);
+  const receipt = await withdraw(purchase, form);
+  await revokePurchasedKey(purchase.paymentIntents[0]);
+  res.json(receipt);
 });
 
 export default router;
