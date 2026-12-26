@@ -58,19 +58,51 @@ self.addEventListener('fetch', (event) => {
   );
 });
 
+// The encryption key, stored by the app (src/utils/crypto.js). Null if there
+// is none. Must not create the database, or the app would find it empty.
+function loadKey() {
+  return new Promise((resolve) => {
+    const open = indexedDB.open('stuf-crypto', 1);
+    open.onupgradeneeded = () => open.transaction.abort();
+    open.onerror = (event) => { event.preventDefault(); resolve(null); };
+    open.onsuccess = () => {
+      const db = open.result;
+      const get = db.transaction('keys', 'readonly').objectStore('keys').get('encryption-key');
+      get.onsuccess = () => { db.close(); resolve(get.result || null); };
+      get.onerror = () => { db.close(); resolve(null); };
+    };
+  });
+}
+
+async function decryptTitle(base64) {
+  try {
+    const raw = await loadKey();
+    if (!raw) return null;
+    const key = await crypto.subtle.importKey('raw', raw, { name: 'AES-GCM' }, false, ['decrypt']);
+    const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
+    const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes.slice(0, 12) }, key, bytes.slice(12));
+    return new TextDecoder().decode(plain);
+  } catch {
+    return null; // show the notification anyway, without the title
+  }
+}
+
 // Push notifications
 self.addEventListener('push', (event) => {
-  const data = event.data?.json() || {};
+  event.waitUntil(showReminder(event.data?.json() || {}));
+});
+
+async function showReminder(data) {
   const title = data.title || 'stuf reminder';
   const options = {
-    body: data.body || 'A task needs your attention',
+    body: (data.titleEncrypted && await decryptTitle(data.titleEncrypted)) || data.body || 'A task needs your attention',
     icon: '/icon-192.png',
     badge: '/icon-192.png',
     tag: data.taskId || 'stuf-reminder',
     data: { taskId: data.taskId },
   };
-  event.waitUntil(self.registration.showNotification(title, options));
-});
+  await self.registration.showNotification(title, options);
+}
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();

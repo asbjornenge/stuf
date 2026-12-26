@@ -3,6 +3,8 @@ import { findDevice, storePushSubscription, storeReminder, deleteReminder, getSe
 
 const router = Router();
 
+const MAX_TIME = 2 ** 31 - 1; // seconds, what the column holds (year 2038)
+
 async function requireDevice(req, res, next) {
   const tokenHash = req.deviceTokenHash;
   if (!tokenHash) return res.status(401).json({ error: 'Missing authorization' });
@@ -31,13 +33,21 @@ router.post('/subscribe', async (req, res) => {
   res.json({ ok: true });
 });
 
-// Register a reminder (notifies all devices in the space)
+// Register a reminder (notifies all devices in the space). The title comes
+// encrypted; older clients send it in the clear as `title`.
 router.post('/reminder', async (req, res) => {
-  const { taskId, title, notifyAt } = req.body;
+  const { taskId, title, titleEncrypted, notifyAt } = req.body;
   if (!taskId || !notifyAt) {
     return res.status(400).json({ error: 'Missing taskId or notifyAt' });
   }
-  await storeReminder(req.device.space_id, taskId, title || null, notifyAt);
+  if (!Number.isFinite(notifyAt) || notifyAt < 0 || notifyAt / 1000 > MAX_TIME) {
+    return res.status(400).json({ error: 'Invalid notifyAt' });
+  }
+  // Push messages hold 4 kB in all.
+  if (titleEncrypted && (typeof titleEncrypted !== 'string' || titleEncrypted.length > 3000)) {
+    return res.status(400).json({ error: 'Invalid titleEncrypted' });
+  }
+  await storeReminder(req.device.space_id, taskId, { title, titleEncrypted, notifyAt });
   res.json({ ok: true });
 });
 

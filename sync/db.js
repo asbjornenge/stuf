@@ -13,6 +13,9 @@ const DEFAULT_SPACE_ID = '00000000-0000-0000-0000-000000000000';
 const pool = new pg.Pool({
   connectionString: DATABASE_URL,
 });
+// An idle connection was lost, say because the database restarted. The pool
+// makes a new one when needed; without a listener the process would end.
+pool.on('error', err => console.warn('Database connection lost:', err.message));
 
 // --- Migrations ---
 
@@ -556,12 +559,12 @@ export async function getPushSubscriptionsForSpace(spaceId) {
 
 // --- Reminders ---
 
-export async function storeReminder(spaceId, taskId, title, notifyAt) {
+export async function storeReminder(spaceId, taskId, { title, titleEncrypted, notifyAt }) {
   await pool.query(
-    `INSERT INTO reminders (space_id, task_id, title, notify_at, sent)
-     VALUES ($1, $2, $3, $4, 0)
-     ON CONFLICT (space_id, task_id) DO UPDATE SET title = $3, notify_at = $4, sent = 0`,
-    [spaceId, taskId, title, Math.floor(notifyAt / 1000)]
+    `INSERT INTO reminders (space_id, task_id, title, title_encrypted, notify_at, sent)
+     VALUES ($1, $2, $3, $4, $5, 0)
+     ON CONFLICT (space_id, task_id) DO UPDATE SET title = $3, title_encrypted = $4, notify_at = $5, sent = 0`,
+    [spaceId, taskId, titleEncrypted ? null : title || null, titleEncrypted || null, Math.floor(notifyAt / 1000)]
   );
 }
 
@@ -582,7 +585,8 @@ export async function getDueReminders() {
 }
 
 export async function markReminderSent(id) {
-  await pool.query('UPDATE reminders SET sent = 1 WHERE id = $1', [id]);
+  // The title has done its job; no reason to keep it.
+  await pool.query('UPDATE reminders SET sent = 1, title = NULL, title_encrypted = NULL WHERE id = $1', [id]);
 }
 
 // Create the space a checkout paid for. Safe to repeat: the same checkout

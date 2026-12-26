@@ -4,7 +4,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { initCRDT, needsMigration, getDocument, addTask, updateTask, updateTaskOrder, getGlobalTags, addGlobalTag, deleteGlobalTag, getRecentTags, updateRecentTags, getProjects, addProject, deleteProject, getSettings, setOnPersistError } from '../utils/crdt';
 import { initSync, teardownSync, isSyncing, getSyncConfig, getSpaceInfo } from '../utils/sync';
 import { decryptChange } from '../utils/crypto';
-import { registerReminder, cancelReminder, subscribeToPush } from '../utils/push';
+import { registerReminder, cancelReminder, subscribeToPush, encryptOldReminders } from '../utils/push';
 import { toPlainTask } from '../utils/task';
 import { getDeviceId, isKnownDevice, devicesInTask, setOnDevicesChange, addedByName, completedByName } from '../utils/devices';
 import { useDoubleTap } from '../utils/useDoubleTap';
@@ -333,6 +333,7 @@ export default forwardRef(function TaskList(props, ref) {
       // Subscribe to push notifications if syncing
       if (isSyncing()) {
         try { await subscribeToPush(); } catch (e) { console.warn('Push subscribe:', e); }
+        try { await encryptOldReminders((getDocument().todos || []).map(toPlainTask)); } catch (e) { console.warn('Reminder encryption:', e); }
       }
     };
     initialize();

@@ -337,3 +337,25 @@ test('two sessions sharing one configuration stay connected and see each other',
   assert.equal(closed, false);
   ws.close();
 });
+
+test('the server never sees the title of a reminder', { skip }, async () => {
+  const [line] = createTokens(1);
+  const a = await agent('reminder');
+  await a.call('redeem', { token: line, server_url: url });
+  await a.call('add_task', { text: 'Secret dentist' });
+  assert.match((await a.call('set_reminder', { search: 'dentist', at: '2037-01-01T09:00' })).text, /Reminder set/);
+
+  const { deviceToken, encryptionKey } = a.config();
+  const { spaceId } = await spaceInfo(deviceToken);
+  const row = JSON.parse(execFileSync('node', ['--input-type=module', '-e', `
+    import pg from 'pg';
+    const c = new pg.Client(process.env.DATABASE_URL);
+    await c.connect();
+    const { rows } = await c.query('SELECT title, title_encrypted FROM reminders WHERE space_id = $1', ['${spaceId}']);
+    console.log(JSON.stringify(rows[0]));
+    await c.end();`], { cwd: syncDir, env, encoding: 'utf8' }));
+  assert.equal(row.title, null);
+  const { setEncryptionKey, decrypt } = await import('../crypto.js');
+  await setEncryptionKey(encryptionKey);
+  assert.equal(new TextDecoder().decode(await decrypt(row.title_encrypted)), 'Secret dentist');
+});

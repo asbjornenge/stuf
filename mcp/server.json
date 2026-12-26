@@ -1,0 +1,32 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "net.stufapp/stuf",
+  "title": "stuf",
+  "description": "A to-do list you share with your agent. Open source, offline-first, end-to-end encrypted.",
+  "websiteUrl": "https://stufapp.net/agents/",
+  "repository": {
+    "url": "https://github.com/asbjornenge/stuf",
+    "source": "github",
+    "subfolder": "mcp"
+  },
+  "version": "2.4.0",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "stuf-mcp",
+      "version": "2.4.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "STUF_CONFIG_DIR",
+          "description": "Where credentials are kept. Default: ~/.config/stuf-mcp",
+          "isRequired": false,
+          "format": "string",
+          "isSecret": false
+        }
+      ]
+    }
+  ]
+}

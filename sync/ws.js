@@ -18,7 +18,14 @@ export function setupWebSocket(server) {
     }
 
     const tokenHash = hashToken(token);
-    const device = await findDevice(tokenHash);
+    let device;
+    try {
+      device = await findDevice(tokenHash);
+    } catch (err) {
+      console.warn('WS auth failed:', err.message);
+      ws.close(1011, 'Server error'); // clients try again
+      return;
+    }
     if (!device) {
       console.warn('WS auth failed: unknown device token');
       ws.close(4003, 'Unauthorized');

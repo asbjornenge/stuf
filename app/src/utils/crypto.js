@@ -109,6 +109,14 @@ function base64ToUint8(base64) {
 // --- Encrypt / Decrypt ---
 
 /**
+ * Encrypt a task title for a push message. Shortened, since push messages
+ * hold 4 kB. Decrypted by the service worker (public/sw.js).
+ */
+export async function encryptTitle(title) {
+  return encryptChange(new TextEncoder().encode([...title].slice(0, 200).join('')));
+}
+
+/**
  * Encrypt an Automerge change (Uint8Array or Array) → base64 string.
  * Format: base64(IV[12] + ciphertext)
  */

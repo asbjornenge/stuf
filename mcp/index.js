@@ -3,7 +3,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import { configure, initialize, getDoc, applyAndPush, connectWebSocket, disconnect, identify, getDeviceId, getServerUrl, getDeviceToken } from './sync.js';
-import { setEncryptionKey } from './crypto.js';
+import { setEncryptionKey, encryptTitle } from './crypto.js';
 import { startPairingServer } from './pair.js';
 import { redeemToken, extendSpace, HOSTED_SERVER_URL } from './redeem.js';
 import { loadConfig, getConfigPath } from './config.js';
@@ -30,7 +30,7 @@ async function connect(config) {
 
 const server = new McpServer({
   name: 'stuf',
-  version: '2.3.0',
+  version: '2.4.0',
   description: 'MCP server for stuf task management'
 });
 
@@ -385,7 +385,7 @@ server.tool('set_reminder', 'Set a reminder for a task at a specific date/time',
     await fetch(`${getServerUrl()}/api/push/reminder`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${getDeviceToken()}` },
-      body: JSON.stringify({ taskId: String(task.id), title: task.name, notifyAt: reminder })
+      body: JSON.stringify({ taskId: String(task.id), titleEncrypted: await encryptTitle(task.name), notifyAt: reminder })
     });
   } catch (err) {
     // Push registration failed, but CRDT reminder is set

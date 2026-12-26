@@ -1,3 +1,4 @@
+import './async-errors.js';
 import * as Sentry from '@sentry/node';
 import express from 'express';
 import { createServer } from 'http';
@@ -271,6 +272,14 @@ body { background: #1c1c1e; margin: 0; font-family: 'Noto Sans', Inter, system-u
   if (SENTRY_DSN) {
     app.use(Sentry.Handlers.errorHandler());
   }
+
+  // Last stop for errors: answer, and carry on.
+  app.use((err, req, res, next) => { // eslint-disable-line no-unused-vars
+    const status = err.status || err.statusCode || 500;
+    if (status >= 500) console.error(`${req.method} ${req.path} failed:`, err.message);
+    if (res.headersSent) return res.end();
+    res.status(status).json({ error: status >= 500 ? 'Server error' : err.message });
+  });
 
   // WebSocket
   setupWebSocket(server);

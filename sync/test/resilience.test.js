@@ -1,0 +1,79 @@
+/**
+ * One client's bad request, or a database restart, must not take the server
+ * down for everyone.
+ *
+ *   TEST_DATABASE_URL=postgresql://... npm test
+ */
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { createServer } from 'node:http';
+import { fileURLToPath } from 'node:url';
+import pg from 'pg';
+
+const DATABASE_URL = process.env.TEST_DATABASE_URL;
+const skip = DATABASE_URL ? false : 'TEST_DATABASE_URL not set';
+let server, url;
+
+const call = async (path, { token, body, method = body ? 'POST' : 'GET' } = {}) => {
+  const res = await fetch(url + path, {
+    method,
+    headers: { 'Content-Type': 'application/json', Connection: 'close', ...(token && { Authorization: `Bearer ${token}` }) },
+    body: typeof body === 'string' ? body : body && JSON.stringify(body),
+  });
+  return { status: res.status, body: await res.json().catch(() => null) };
+};
+
+before(async () => {
+  if (skip) return;
+  const probe = createServer().listen(0);
+  await new Promise(r => probe.once('listening', r));
+  const { port } = probe.address();
+  await new Promise(r => probe.close(r));
+  url = `http://localhost:${port}`;
+  server = spawn('node', ['index.js'], {
+    cwd: fileURLToPath(new URL('..', import.meta.url)),
+    env: { ...process.env, DATABASE_URL, PORT: String(port), MODE: 'multi', PAYMENTS_ENABLED: 'false', SENTRY_DSN: '' },
+    stdio: 'ignore',
+  });
+  for (let i = 0; ; i++) {
+    try { if ((await fetch(url)).ok) break; } catch { if (i > 100) throw new Error('sync server did not start'); }
+    await new Promise(r => setTimeout(r, 100));
+  }
+});
+
+after(() => { server?.kill(); });
+
+test('bad requests get an answer and do no harm', { skip }, async () => {
+  const token = randomUUID();
+  const { body } = await call('/api/spaces', { body: {} });
+  assert.equal((await call('/api/pair', { body: { pairingToken: body.pairingToken, deviceToken: token } })).status, 200);
+
+  assert.equal((await call('/api/push/reminder', { token, body: { taskId: '1', title: 'x', notifyAt: 4e15 } })).status, 400);
+  assert.equal((await call('/api/push/reminder', { token, body: { taskId: '1', notifyAt: 'soon' } })).status, 400);
+  assert.equal((await call('/api/pair', { body: '{not json' })).status, 400);
+  assert.equal((await call('/api/spaces/not-a-uuid')).status, 500); // refused by the database
+  assert.equal((await call('/s/not-a-uuid')).status, 500);
+  // Pairing twice with the same device token breaks a unique constraint.
+  const { body: invite } = await call('/api/invite', { token, body: {} });
+  assert.equal((await call('/api/pair/invite', { body: { inviteToken: invite.inviteToken, deviceToken: token } })).status, 500);
+
+  assert.equal((await call('/api/space-info', { token })).status, 200);
+  assert.equal(server.exitCode, null);
+});
+
+test('survives losing its database connections', { skip }, async () => {
+  const token = randomUUID();
+  const { body } = await call('/api/spaces', { body: {} });
+  await call('/api/pair', { body: { pairingToken: body.pairingToken, deviceToken: token } });
+
+  const admin = new pg.Client(DATABASE_URL);
+  await admin.connect();
+  await admin.query('SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE pid <> pg_backend_pid() AND datname = current_database()');
+  await admin.end();
+  await new Promise(r => setTimeout(r, 300));
+
+  assert.equal(server.exitCode, null, 'the server went down');
+  assert.equal((await call('/api/space-info', { token })).status, 200);
+});

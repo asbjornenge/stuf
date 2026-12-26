@@ -38,3 +38,9 @@ export async function decrypt(base64Data) {
   const decrypted = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, encryptionKey, ciphertext);
   return new Uint8Array(decrypted);
 }
+
+// A task title for a push message, decrypted by the app on each device.
+// Shortened, since push messages hold 4 kB.
+export async function encryptTitle(title) {
+  return encrypt(new TextEncoder().encode([...title].slice(0, 200).join('')));
+}

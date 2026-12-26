@@ -1,4 +1,5 @@
 import { getSyncConfig } from './sync.js';
+import { encryptTitle } from './crypto.js';
 
 function urlBase64ToUint8Array(base64String) {
   const padding = '='.repeat((4 - base64String.length % 4) % 4);
@@ -62,8 +63,20 @@ export async function subscribeToPush() {
 export async function registerReminder(taskId, taskName, notifyAt) {
   return apiFetch('/reminder', {
     method: 'POST',
-    body: JSON.stringify({ taskId: String(taskId), title: taskName, notifyAt }),
+    body: JSON.stringify({ taskId: String(taskId), titleEncrypted: await encryptTitle(taskName), notifyAt }),
   });
+}
+
+const ENCRYPTED_KEY = 'stuf-reminders-encrypted';
+
+// Reminders set before titles were encrypted are on the server in the clear.
+// Register the coming ones again, once, which replaces them.
+export async function encryptOldReminders(tasks) {
+  if (localStorage.getItem(ENCRYPTED_KEY)) return;
+  for (const task of tasks) {
+    if (task.reminder > Date.now()) await registerReminder(task.id, task.name || '', task.reminder);
+  }
+  localStorage.setItem(ENCRYPTED_KEY, '1');
 }
 
 export async function cancelReminder(taskId) {
