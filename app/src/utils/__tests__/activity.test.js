@@ -68,6 +68,31 @@ describe('reading activity', () => {
     expect(rows.map(r => r.after.notes)).toEqual(['abc', 'ab', undefined]);
   });
 
+  it('keeps ticking off apart from typing, though both are saved the same way', async () => {
+    await addTask({ id: 10, name: 'A', completed: false, updated: 1 });
+    await updateTask(10, { notes: 'a', updated: 2 });
+    await updateTask(10, { completed: true, updated: 3 });
+    await updateTask(10, { notes: 'ab', updated: 4 });
+    await updateTask(10, { notes: 'abc', updated: 5 });
+    const { rows } = await read();
+    expect(rows.map(r => r.kind)).toEqual(['edited', 'completed', 'added']);
+    expect(rows[0].before.notes).toBe('a');
+    expect(rows[0].after.notes).toBe('abc');
+  });
+
+  it('does not join edits across another device when showing only one', async () => {
+    await addTask({ id: 10, name: 'A', completed: false, updated: 1 });
+    await remotely(AGENT, 'x', d => { find(d, 10).tags = ['t']; });
+    await updateTask(10, { notes: 'mine', updated: 2 });
+    await remotely(AGENT, 'update_task', d => { find(d, 10).notes = 'theirs'; });
+    await updateTask(10, { notes: 'mine again', updated: 3 });
+    const { rows } = await read({ device: ME });
+    expect(rows.map(r => [r.kind, r.before?.notes, r.after.notes])).toEqual([
+      ['edited', 'theirs', 'mine again'], ['edited', undefined, 'mine'], ['added', undefined, undefined],
+    ]);
+    expect((await read({ device: 99 })).rows).toEqual([]);
+  });
+
   it('follows a deleted task and a replaced checklist back in time', async () => {
     await addTask({ id: 10, name: 'A', completed: false, checklist: [{ id: 1, text: 'i', completed: false }] });
     await remotely(AGENT, 'check_item', d => { find(d, 10).checklist[0].completed = true; });

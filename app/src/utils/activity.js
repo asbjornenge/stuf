@@ -2,11 +2,12 @@
  * Activity: what was added, changed, completed and deleted, by whom and when,
  * read from the document's own history. Nothing extra is stored.
  *
- * History can be long and rebuilding old versions of the document is slow, so
- * it is read from the newest change backwards, and only as far as needed to
- * fill the rows asked for. For most changes it is enough to look at which
- * tasks and fields they touched; a row's content (names, old and new values)
- * is read from the versions just before and after it.
+ * History can be long and tasks can hold long notes, so as little as possible
+ * is read: from the newest change backwards, only as far as needed to fill the
+ * rows asked for, skipping changes that cannot matter. Old versions are read
+ * one task at a time, never as whole documents, which would take a tenth of a
+ * second each. That goes through Automerge's backend, since the public API can
+ * only show a whole document at an earlier point.
  */
 import * as Automerge from '@automerge/automerge';
 import { toPlainTask } from './task.js';
@@ -23,13 +24,13 @@ const WHOLE_DOCUMENT = [COMPACTED, 'Migration from v1'];
 
 const MAX_BLOCK_MS = 12;
 
-// Rows never change once history has moved past them, so they are kept.
-let _rows = new Map();     // entry signature -> described row (or null)
-let _versions = new Map(); // heads -> document at that point
+// History never changes, so what has been read from it is kept.
+let _rows = new Map();    // entry signature -> described row (or null)
+let _touches = new Map(); // change hash -> what it did, see HistoryReader.read
 
 export function resetActivity() {
   _rows = new Map();
-  _versions = new Map();
+  _touches = new Map();
 }
 
 export function parseMessage(message) {
@@ -40,80 +41,128 @@ export function parseMessage(message) {
   return { op: message || null };
 }
 
-function versionAt(doc, heads) {
-  if (heads.length === 0) return {};
-  const key = heads.join();
-  let version = _versions.get(key);
-  if (!version) {
-    version = Automerge.view(doc, heads);
-    _versions.set(key, version);
-    // Neighbouring rows share versions; older ones are not needed again.
-    if (_versions.size > 4) _versions.delete(_versions.keys().next().value);
+// --- One task at an earlier point ---
+
+function taskAt(backend, object, heads) {
+  if (heads.length === 0) return null;
+  try {
+    const task = backend.materialize(object, heads);
+    return task && task.id !== undefined ? toPlainTask(task) : null;
+  } catch {
+    return null; // did not exist yet
   }
-  return version;
+}
+
+function valueAt(backend, object, key, heads) {
+  try {
+    return backend.getWithType(object, key, heads) || null; // [type, value or object id]
+  } catch {
+    return null;
+  }
 }
 
 // --- Reading backwards ---
 
 class HistoryReader {
-  constructor(doc) {
+  // With `device`, only entries by that device are complete; others are read
+  // just enough to tell its edits apart.
+  constructor(doc, device) {
     this.doc = doc;
+    this.device = device;
+    this.backend = Automerge.getBackend(doc);
     this.metas = Automerge.getChangesMetaSince(doc, []);
+    this.messages = this.metas.map(m => parseMessage(m.message));
     this.position = this.metas.length;
+    // Nothing older than the device's first change is of interest.
+    this.end = device === undefined ? 0 : Math.max(0, this.messages.findIndex(m => (m.device ?? null) === device));
+    if (device !== undefined && !this.messages.some(m => (m.device ?? null) === device)) this.end = this.position;
     this.lists = new Set();    // object ids of the todos list
     this.tasks = new Map();    // object id of a task -> its id
     this.owners = new Map();   // object id of a nested value -> { task: object id, field }
     this.entries = [];         // newest first
-    this.newest = new Map();   // task id -> its newest entry
     this.oldest = new Map();   // task id -> the entry an older change may join
-    this.learn(doc);
-  }
-
-  // Note the object ids in a version of the document.
-  learn(version) {
-    if (!version.todos) return;
-    this.lists.add(Automerge.getObjectId(version.todos));
-    for (const task of version.todos) {
-      const object = Automerge.getObjectId(task);
-      this.tasks.set(object, task.id);
-      if (!task.checklist) continue;
-      const owner = { task: object, field: 'checklist' };
-      this.owners.set(Automerge.getObjectId(task.checklist), owner);
-      for (const item of task.checklist) this.owners.set(Automerge.getObjectId(item), owner);
+    this.typing = null;        // the entry the last read autosave belongs to
+    if (doc.todos) {
+      this.lists.add(Automerge.getObjectId(doc.todos));
+      for (const task of doc.todos) {
+        const object = Automerge.getObjectId(task);
+        this.tasks.set(object, task.id);
+        if (!task.checklist) continue;
+        const owner = { task: object, field: 'checklist' };
+        this.owners.set(Automerge.getObjectId(task.checklist), owner);
+        for (const item of task.checklist) this.owners.set(Automerge.getObjectId(item), owner);
+      }
     }
   }
 
-  // Which tasks a change touched: Map(task object id -> { added, deleted, fields }).
-  touched(change) {
+  learnChecklist(list, task, heads) {
+    const owner = { task, field: 'checklist' };
+    this.owners.set(list, owner);
+    let length = 0;
+    try { length = this.backend.length(list, heads); } catch { /* not a list at that point */ }
+    for (let i = 0; i < length; i++) {
+      const item = valueAt(this.backend, list, i, heads);
+      if (item?.[0] === 'map') this.owners.set(item[1], owner);
+    }
+  }
+
+  // Learn about a task that no longer exists. False if it is not a task.
+  learnTask(object, heads) {
+    const id = valueAt(this.backend, object, 'id', heads);
+    if (!id || !valueAt(this.backend, object, 'name', heads)) return false;
+    this.tasks.set(object, id[1]);
+    const list = valueAt(this.backend, object, 'checklist', heads);
+    if (list?.[0] === 'list') this.learnChecklist(list[1], object, heads);
+    return true;
+  }
+
+  // Look through the whole document as it was. Slow, and hardly ever needed.
+  learnAll(heads) {
+    for (const task of (heads.length && Automerge.view(this.doc, heads).todos) || []) {
+      this.learnTask(Automerge.getObjectId(task), heads);
+    }
+  }
+
+  // What a change did: [{ object, task: id, added, deleted, fields }]
+  read(meta) {
+    const known = _touches.get(meta.hash);
+    if (known) {
+      for (const t of known) this.tasks.set(t.object, t.task);
+      return known;
+    }
+    const { ops, startOp, actor, deps } = Automerge.inspectChange(this.doc, meta.hash);
+    const idOf = i => `${startOp + i}@${actor}`;
     const created = new Set();
-    let unknown = false;
-    change.ops.forEach((op, i) => {
+    ops.forEach((op, i) => {
       if (!op.action.startsWith('make')) return;
-      const id = `${change.startOp + i}@${change.actor}`;
+      const id = idOf(i);
       created.add(id);
-      if (op.obj === '_root' && op.key === 'todos') this.lists.add(id);
+      if (op.obj === '_root') { if (op.key === 'todos') this.lists.add(id); }
       else if (this.lists.has(op.obj)) { if (!this.tasks.has(id)) this.tasks.set(id, null); }
-      else if (this.tasks.has(op.obj)) this.owners.set(id, { task: op.obj, field: op.key });
-      else if (this.owners.has(op.obj)) this.owners.set(id, this.owners.get(op.obj));
+      else if (!this.tasks.has(op.obj) && !this.owners.has(op.obj) && !created.has(op.obj)) this.learnTask(op.obj, deps);
+      if (this.tasks.has(op.obj)) {
+        this.owners.set(id, { task: op.obj, field: op.key });
+        if (op.key === 'checklist') op.pred.forEach(p => this.learnChecklist(p, op.obj, deps));
+      } else if (this.owners.has(op.obj)) this.owners.set(id, this.owners.get(op.obj));
     });
-    for (const op of change.ops) {
-      const known = op.obj === '_root' || created.has(op.obj)
-        || this.lists.has(op.obj) || this.tasks.has(op.obj) || this.owners.has(op.obj);
-      if (!known || (op.action === 'del' && this.lists.has(op.obj) && op.pred.some(p => !this.tasks.has(p)))) unknown = true;
-    }
-    // Something that no longer exists, like a deleted task: look at the
-    // document as it was, once. Older changes then find it too.
-    if (unknown) this.learn(versionAt(this.doc, change.deps));
 
+    const isKnown = obj => obj === '_root' || created.has(obj) || this.lists.has(obj) || this.tasks.has(obj) || this.owners.has(obj);
+    let searched = false;
     const touched = new Map();
-    const touch = (task) => {
-      if (!touched.has(task)) touched.set(task, { added: false, deleted: false, fields: new Set() });
-      return touched.get(task);
+    const touch = (object) => {
+      if (!touched.has(object)) touched.set(object, { object, task: null, added: false, deleted: false, fields: new Set() });
+      return touched.get(object);
     };
-    change.ops.forEach((op, i) => {
+    ops.forEach((op, i) => {
+      if (!isKnown(op.obj) && !this.learnTask(op.obj, deps) && !searched) {
+        searched = true;
+        this.learnAll(deps);
+      }
       if (this.lists.has(op.obj)) {
-        if (op.action === 'makeMap') touch(`${change.startOp + i}@${change.actor}`).added = true;
-        else if (op.action === 'del') op.pred.filter(p => this.tasks.has(p)).forEach(p => { touch(p).deleted = true; });
+        if (op.action === 'makeMap') touch(idOf(i)).added = true;
+        else if (op.action === 'del') {
+          for (const p of op.pred) if (this.tasks.has(p) || this.learnTask(p, deps)) touch(p).deleted = true;
+        }
       } else if (this.tasks.has(op.obj)) {
         if (op.key === 'id' && op.value !== undefined) this.tasks.set(op.obj, op.value);
         touch(op.obj).fields.add(op.key);
@@ -122,20 +171,46 @@ class HistoryReader {
         touch(task).fields.add(field);
       }
     });
-    return touched;
+    const result = [...touched.values()];
+    for (const t of result) t.task = this.tasks.get(t.object);
+    _touches.set(meta.hash, result);
+    return result;
   }
 
-  get done() { return this.position === 0; }
+  // Whether `meta` is one more autosave of the task being typed in. Reading
+  // the change itself would mean going through every character of its notes.
+  continuesTyping(meta, message, device) {
+    const entry = this.typing;
+    if (!entry || message.op !== AUTOSAVE || message.undoes || entry.device !== device || !entry.autosave
+      || this.oldest.get(entry.task) !== entry || entry.start - meta.time > MERGE_SECONDS) return false;
+    if (_touches.has(meta.hash)) return false; // already read, which is quicker still
+    const at = (key, heads) => valueAt(this.backend, entry.object, key, heads)?.[1];
+    const before = at('updated', meta.deps);
+    return before !== undefined && before !== at('updated', [meta.hash])
+      // Ticking off a task is saved the same way, but is its own row.
+      && at('completed', meta.deps) === at('completed', [meta.hash]);
+  }
+
+  get done() { return this.position <= this.end; }
 
   // Read one change further back.
   step() {
     const meta = this.metas[--this.position];
+    const message = this.messages[this.position];
+    const { op, device = null, undoes = null } = message;
     this.time = meta.time;
-    const { op, device = null, undoes = null } = parseMessage(meta.message);
     if (WHOLE_DOCUMENT.includes(op)) return;
-    const change = Automerge.inspectChange(this.doc, meta.hash);
-    for (const [object, { added, deleted, fields }] of this.touched(change)) {
-      const task = this.tasks.get(object);
+
+    if (this.continuesTyping(meta, message, device)) {
+      const entry = this.typing;
+      this.extend(entry, meta, 'edited', FIELDS);
+      return;
+    }
+    // Someone else's change only matters if it can split up an edit.
+    if (this.device !== undefined && device !== this.device && !this.entries.some(e => this.isOpen(e))) return;
+
+    this.typing = null;
+    for (const { object, task, added, deleted, fields } of this.read(meta)) {
       if (task == null) continue;
       const kind = added ? 'added'
         : deleted ? 'deleted'
@@ -147,24 +222,29 @@ class HistoryReader {
       if (next && next.autosave && next.device === device && !undoes
         && (kind === 'added' || (kind === 'edited' && op === AUTOSAVE))
         && next.start - meta.time <= MERGE_SECONDS) {
-        next.kind = kind;
-        next.before = meta.deps;
-        next.start = meta.time;
-        next.hashes.add(meta.hash);
-        next.autosave = kind === 'edited';
-        fields.forEach(f => next.fields.add(f));
+        this.extend(next, meta, kind, fields);
+        this.typing = next;
         continue;
       }
       const entry = {
-        task, kind, device, undoes, fields,
-        time: meta.time, start: meta.time, before: meta.deps, after: [meta.hash],
+        object, task, kind, device, undoes, fields: new Set(fields),
+        start: meta.time, before: meta.deps, after: [meta.hash],
         hashes: new Set([meta.hash]),
         autosave: kind === 'edited' && op === AUTOSAVE && !undoes,
       };
       this.entries.push(entry);
-      if (!this.newest.has(task)) this.newest.set(task, entry);
       this.oldest.set(task, entry);
+      if (entry.autosave) this.typing = entry;
     }
+  }
+
+  extend(entry, meta, kind, fields) {
+    entry.kind = kind;
+    entry.before = meta.deps;
+    entry.start = meta.time;
+    entry.hashes.add(meta.hash);
+    entry.autosave = kind === 'edited';
+    fields.forEach(f => entry.fields.add(f));
   }
 
   // Whether older changes can still become part of this entry.
@@ -184,12 +264,12 @@ const taskIn = (doc, id) => {
 const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 // null for entries that are not worth a row.
-function describe(doc, entry) {
+function describe(backend, entry) {
   const key = `${entry.after[0]}:${entry.task}`;
   const signature = `${key}:${entry.hashes.size}`;
   if (_rows.has(signature)) return _rows.get(signature);
-  const after = taskIn(versionAt(doc, entry.after), entry.task);
-  const before = taskIn(versionAt(doc, entry.before), entry.task);
+  const after = entry.kind === 'deleted' ? null : taskAt(backend, entry.object, entry.after);
+  const before = entry.kind === 'added' ? null : taskAt(backend, entry.object, entry.before);
   let { kind } = entry;
   let fields = [];
   if (kind === 'completed') {
@@ -214,14 +294,17 @@ const pause = () => new Promise(resolve => setTimeout(resolve, 0));
 // The newest `limit` rows, optionally for one device only. `onRows` gets the
 // rows found so far, so they can be shown while the rest is read.
 export async function readActivity(doc, { limit = 10, device, onRows } = {}) {
-  const reader = new HistoryReader(doc);
-  const messages = reader.metas.map(m => parseMessage(m.message));
+  const reader = new HistoryReader(doc, device);
+  const { entries, messages } = reader;
   const compacted = messages.findLastIndex(m => m.op === COMPACTED);
   // Most recently active first.
   const devices = [...new Set(messages.map(m => m.device).reverse())].filter(d => d != null);
 
-  const { entries } = reader;
-  const undone = (entry) => entries.some(u => u.undoes?.task === entry.task && entry.hashes.has(u.undoes.change) && !undone(u));
+  // An undo names the change it undid, so no other reading is needed.
+  const undos = [];
+  messages.forEach(({ undoes }, i) => { if (undoes) undos.push({ ...undoes, by: reader.metas[i].hash }); });
+  const isUndone = (task, has) => undos.some(u => u.task === task && has(u.change) && !isUndone(task, h => h === u.by));
+  const undone = (entry) => isUndone(entry.task, h => entry.hashes.has(h));
   const found = []; // [entry, row]
   const rows = (count) => found.slice(0, count)
     .sort(([, a], [, b]) => b.time - a.time) // a device that was offline delivers late
@@ -241,7 +324,7 @@ export async function readActivity(doc, { limit = 10, device, onRows } = {}) {
     if (entry && !reader.isOpen(entry)) {
       next++;
       if (device !== undefined && entry.device !== device) continue;
-      const row = describe(doc, entry);
+      const row = describe(reader.backend, entry);
       if (row) {
         found.push([entry, row]);
         onRows?.(rows(limit));
@@ -251,7 +334,6 @@ export async function readActivity(doc, { limit = 10, device, onRows } = {}) {
     await breathe();
   }
 
-  // What an undo undid was done earlier, possibly further back than this page.
   const result = rows(limit);
   const undoes = new Map(entries.filter(e => e.undoes).map(e => [`${e.after[0]}:${e.task}`, e.undoes.kind]));
   for (const row of result) row.undid = undoes.get(row.key);
