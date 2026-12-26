@@ -311,6 +311,33 @@ describe('pull', () => {
     expect(server.changes).toHaveLength(rows);
   });
 
+  it('does not miss a change announced while a pull is running', async () => {
+    await addTask({ id: 1, name: 'A', completed: false });
+    await pushChanges();
+    const other = otherDevice();
+    await other.syncDown();
+    await other.change(d => { d.todos.push({ id: 2, name: 'B', completed: false }); });
+
+    // The server answers, and only then gets another change and announces it.
+    const realFetch = globalThis.fetch;
+    let announced = null;
+    globalThis.fetch = async (...args) => {
+      const response = await realFetch(...args);
+      if (!announced) {
+        await other.change(d => { d.todos.push({ id: 3, name: 'C', completed: false }); });
+        announced = pullChanges();
+      }
+      return response;
+    };
+    try {
+      await pullChanges();
+      await announced;
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+    expect(localNames()).toEqual(['A', 'B', 'C']);
+  });
+
   it('pages through a large backlog', async () => {
     await addTask({ id: 1, name: 'A', completed: false });
     await pushChanges();

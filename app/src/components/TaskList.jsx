@@ -10,12 +10,13 @@ import { getDeviceId, isKnownDevice, devicesInTask, setOnDevicesChange, addedByN
 import { useDoubleTap } from '../utils/useDoubleTap';
 import Sync from './Sync';
 import Settings from './Settings';
+import Activity from './Activity';
 import Toast from './Toast';
 import TaskListItem from './TaskListItem';
 import SearchModal from './SearchModal';
 import SnoozePicker from './SnoozePicker';
 import RuneIcon from './RuneIcon';
-import { CirclePlus, Search, ChevronLeft, Tag, Settings as SettingsIcon, Calendar, Scroll, WifiOff } from 'lucide-react';
+import { CirclePlus, Search, ChevronLeft, Tag, Settings as SettingsIcon, Calendar, Scroll, History, WifiOff } from 'lucide-react';
 import { colors } from '../theme';
 
 const slideVariants = {
@@ -47,6 +48,7 @@ export default forwardRef(function TaskList(props, ref) {
   const [editingTaskId, setEditingTaskId] = useState(null);
   const [addButtonAnimating, setAddButtonAnimating] = useState(false);
   const [isSyncOpen, setIsSyncOpen] = useState(false);
+  const [isActivityOpen, setIsActivityOpen] = useState(false);
   const [isBackupOpen, setIsBackupOpen] = useState(false);
   const [isSupportOpen, setIsSupportOpen] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
@@ -699,6 +701,18 @@ export default forwardRef(function TaskList(props, ref) {
         <Sync onConnect={() => { setNavDirection(-1); setIsSyncOpen(false); }} onRemoteChanges={refreshFromDoc} />
       </ContentWrapper>
     );
+  } else if (isActivityOpen) {
+    pageKey = 'activity';
+    pageContent = (
+      <ContentWrapper>
+        <TopRow>
+          <BackButton onClick={() => { setNavDirection(-1); setIsActivityOpen(false); setShowNavMenu(true); }}><ChevronLeft size="2rem" /></BackButton>
+          <div style={{ width: '3.25rem' }} />
+        </TopRow>
+        <Title><History size="0.8em" style={{ marginRight: '0.25em', verticalAlign: 'middle' }} /> Activity</Title>
+        <Activity tasks={tasks} onChanged={refreshFromDoc} showToast={showToast} />
+      </ContentWrapper>
+    );
   } else if (isSettingsOpen) {
     pageKey = 'settings';
     pageContent = (
@@ -733,6 +747,9 @@ export default forwardRef(function TaskList(props, ref) {
             </NavItem>
             <NavItem $active={activeView === 'log' && !activeTagFilter && !activeProjectId} onClick={() => { setNavDirection(1); setActiveView('log'); setActiveTagFilter(null); setActiveProjectId(null); setShowNavMenu(false); handleCloseEditing(); setLogDays(30); }}>
               <NavIcon><Scroll size="1.125rem" /></NavIcon>Log
+            </NavItem>
+            <NavItem onClick={() => { setNavDirection(1); setShowNavMenu(false); setIsActivityOpen(true); handleCloseEditing(); }}>
+              <NavIcon><History size="1.125rem" /></NavIcon>Activity
             </NavItem>
             <NavDivider />
             {projects.map(project => (

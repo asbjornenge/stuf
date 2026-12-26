@@ -346,7 +346,7 @@ export default function Sync({ onConnect, onRemoteChanges }) {
               : recoverState === 'done' ? 'Done!' : 'Recover Sync'}
           </ActionButtonSecondary>
           <ActionButtonSecondary disabled={compactState === 'loading' || recoverState === 'loading'} onClick={async () => {
-            if (!window.confirm('Compact History replaces the shared document with a fresh copy of the current state, dropping the edit history. It makes the app faster and lighter on every device. Run it from a desktop when all devices are in sync. Continue?')) return;
+            if (!window.confirm('Compact History replaces the shared document with a fresh copy of the current state, dropping the edit history. This also empties Activity, so earlier changes can no longer be undone. It makes the app faster and lighter on every device. Run it from a desktop when all devices are in sync. Continue?')) return;
             setCompactState('loading');
             setCompactResult(null);
             try {

@@ -31,6 +31,7 @@ let _onSyncError = null;      // callback when sync errors occur
 let _pushing = null;          // in-flight push promise
 let _pushAgain = false;       // a change arrived while pushing
 let _pulling = null;          // in-flight pull promise
+let _pullAgain = false;       // told about new changes while pulling
 let _reconciling = null;      // in-flight reconcile promise
 let _adopting = null;         // in-flight epoch adoption promise
 
@@ -410,13 +411,23 @@ async function pullLoop() {
   }
 }
 
-// Single-flight pull of everything after our cursor, page by page.
+// Single-flight pull of everything after our cursor, page by page. A call
+// while a pull is running makes it look once more afterwards: the running
+// request may have been answered before the change we were told about.
 export function pullChanges() {
   if (!getSyncConfig()) return Promise.resolve(false);
-  if (_pulling) return _pulling;
+  if (_pulling) {
+    _pullAgain = true;
+    return _pulling;
+  }
   _pulling = (async () => {
     try {
-      return await pullLoop();
+      let received = false;
+      do {
+        _pullAgain = false;
+        received = await pullLoop() || received;
+      } while (_pullAgain);
+      return received;
     } finally {
       _pulling = null;
     }

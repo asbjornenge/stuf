@@ -2,6 +2,7 @@ import * as Automerge from '@automerge/automerge';
 import { openDB } from 'idb';
 import { migrateFromV1, needsMigration, createDocFromState } from './migration.js';
 import { getDeviceId } from './devices.js';
+import { applyUndo, undoReference } from './activity.js';
 
 export { needsMigration };
 
@@ -458,12 +459,12 @@ export const replayLocalState = async (local) => {
 // Step 2 can fail if local storage is broken; the change must still reach
 // the server, so step 3 always happens. The server is the durable copy of
 // last resort, and pushes are derived from the document, not from disk.
-async function localChange(message, changeFn) {
+async function localChange(message, changeFn, extra) {
   const oldDoc = doc;
   // The message is encrypted with the change. The device id makes it possible
   // to tell from the history who did what.
   const device = getDeviceId();
-  doc = Automerge.change(doc, { message: JSON.stringify({ op: message, ...(device != null && { device }) }) }, changeFn);
+  doc = Automerge.change(doc, { message: JSON.stringify({ op: message, ...(device != null && { device }), ...extra }) }, changeFn);
   const changes = Automerge.getChanges(oldDoc, doc);
   if (changes.length === 0) return null;
   const lastChange = changes[changes.length - 1];
@@ -517,6 +518,11 @@ export const deleteTask = async (id) => {
     }
   });
 };
+
+// Undo a row from the activity log. An ordinary change: it syncs, and can be
+// undone in turn. It says what it undid, so every device can show that.
+export const undoActivity = (row) =>
+  localChange('Undo', d => applyUndo(d, row), { undoes: undoReference(row) });
 
 // --- Tags ---
 

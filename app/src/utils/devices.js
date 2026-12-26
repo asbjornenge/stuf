@@ -41,6 +41,9 @@ export const getDeviceId = () => load().self;
 
 export const isKnownDevice = (id) => id in load().names;
 
+// Name of any device, or null if it is not known.
+export const deviceLabel = (id) => (id == null ? null : load().names[id] || null);
+
 // Name of another device. null for this device and for unknown ones: what you
 // did yourself, here, needs no label.
 function otherDeviceName(id) {
