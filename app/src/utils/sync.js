@@ -100,8 +100,9 @@ function isEpochMismatch(err) {
   return err?.status === 409 && err?.body?.error === 'epoch_mismatch';
 }
 
+// Reads the stored setup if need be: the Sync page can be the first thing shown.
 export function isSyncing() {
-  return _config !== null;
+  return getSyncConfig() !== null;
 }
 
 export async function getSpaceInfo() {
