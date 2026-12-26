@@ -25,6 +25,7 @@ If the app fails, it sends a technical error report to our own error log: the er
 | When a reminder is due, and its encrypted title until it has been sent | To notify you at the right time |
 | The address your browser gives us for notifications | To send you reminders, if you turn notifications on |
 | A reference to your payment and whether it is paid | To know whether your sync is active |
+| If you withdraw from a purchase: your name, the email address you give, which purchase, and when | To confirm it to you, refund you, and show that we did. The law requires it |
 | Notes you choose to share by link, **not encrypted** | So that those you give the link to can read them |
 | Network addresses, briefly, in server logs | To run the service and stop abuse. Kept until newer entries take their place |
 
