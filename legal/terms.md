@@ -12,14 +12,14 @@ The stuf app is free. It is open source under the AGPL-3.0 licence, which gives 
 
 - **What you get:** sync of one space between your devices and your agents, with an encrypted copy on our server.
 - **Price:** the price you see before you pay is the whole price, taxes included.
-- **Subscription, bought in the app:** lasts one year and renews for a year at a time until you cancel. **[You get an email before it renews.]** You cancel in the app under Settings → Sync, and keep sync for the time you have paid for.
+- **Subscription, bought in the app:** lasts one year and renews for a year at a time until you cancel. You get an email about two weeks before it renews. You cancel in the app under Settings → Sync, and keep sync for the time you have paid for.
 - **Key, bought for an agent:** paid once and lasts one year from the day it is redeemed. It does not renew. It works once, for whoever redeems it first, so keep it to yourself until then.
-- **Who sells:** payment, receipt and tax are handled by Sold through Link, LLC, a Stripe company, which is the seller. We deliver the service. **[Once Stripe has approved us.]**
+- **Who sells:** Surf Labs AS sells and delivers the service. Payment, receipt, and sales tax or VAT are handled by Sold through Link, LLC, a Stripe company, so its name appears on your receipt and card statement.
 - **If the price changes,** it applies from your next renewal, and we tell you at least 30 days before.
 
 ## Changing your mind
 
-You can cancel within 14 days of buying and get all your money back, for any reason. Write to support@stufapp.net. When we refund a purchase, its sync stops.
+You can cancel within 14 days of buying and get all your money back, for any reason. Tell us in any clear way: with the button in the app or on the page where you got your key, with the [withdrawal form](https://stufapp.net/withdraw/), or by writing to support@stufapp.net. We confirm that we got your message, and refund you within 14 days to the card or account you paid with. The sync you bought then stops.
 
 If you are a consumer, you also have the rights the law gives you where you live. Nothing here takes them away.
 

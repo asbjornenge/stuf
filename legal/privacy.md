@@ -32,7 +32,7 @@ The ground is the agreement with you: we need this to deliver the sync you asked
 
 ## Who else is involved
 
-- **Stripe** takes the payment. **[With Managed Payments: Sold through Link, LLC, a Stripe company, is the seller, and is itself responsible for the data you give when you pay.]** We never see your card number. We can see your name, email address and country in Stripe.
+- **Stripe** takes the payment. Sold through Link, LLC, a Stripe company, handles the payment, the receipt and the tax, and is itself responsible for the data you give when you pay. We never see your card number. We can see your name, email address and country in Stripe.
 - **The maker of your browser** (Google, Apple, Mozilla or Microsoft) carries notifications to your device. They see that you get one and when, not the title of the task.
 - **Your AI provider**, if you connect an agent. The agent reads your tasks in the clear in order to help you, and what it reads is handled under the terms you have with that provider. An invitation shown in the agent's conversation contains your encryption key.
 - **Our servers** are our own, and stand in Norway. Traffic to them passes in part through Amazon Web Services in Stockholm, encrypted. **[Encrypted backups are stored with Amazon Web Services in Stockholm.]**
@@ -42,7 +42,7 @@ We do not sell personal data or share it with anyone else, unless the law requir
 ## How long we keep it
 
 - While your sync is active, and **[12 months]** after it ends, so that you can come back. Then it is deleted.
-- Backups are encrypted, and deleted after 30 days. **[Once the nightly job runs.]**
+- Backups are encrypted, and deleted after 30 days.
 - What the accounting law requires us to keep about a sale, for five years.
 
 ## Your rights
