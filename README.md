@@ -20,7 +20,7 @@ Open-source, offline-first to-do app with encrypted sync.
 | | |
 |---|---|
 | **App** | Free, on one device: [app.stufapp.net](https://app.stufapp.net) |
-| **Sync & Backup** | $20 per year ($25 in Norway, VAT included). All your devices and your AI agent, end-to-end encrypted, on our server: [get it in the app](https://app.stufapp.net/?sync) |
+| **Sync & Backup** | $20 per year, taxes included. All your devices and your AI agent, end-to-end encrypted, on our server: [get it in the app](https://app.stufapp.net/?sync) |
 | **Self-host** | Free. Run the sync server yourself, see below |
 
 ### Self-host

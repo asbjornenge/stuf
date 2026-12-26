@@ -525,7 +525,7 @@ export default function Sync({ onConnect, onRemoteChanges }) {
         <ActionButton onClick={handlePurchase}>
           Purchase Sync & Backup
         </ActionButton>
-        <PriceNote>$20 per year ($25 in Norway, VAT included) for all your devices and your AI agent. Cancel any time.</PriceNote>
+        <PriceNote>$20 per year, taxes included, for all your devices and your AI agent. Cancel any time.</PriceNote>
         <Divider><DividerLine /><DividerText>or</DividerText><DividerLine /></Divider>
         <ActionButtonSecondary onClick={() => setView('self-host')}>
           Self-host Sync Server
