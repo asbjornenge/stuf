@@ -285,7 +285,7 @@ export default function Sync({ onConnect, onRemoteChanges }) {
             <a href="https://stufapp.net/withdraw/#norsk" target="_blank" rel="noopener">angrerett</a> i 14 dager og får alle
             pengene tilbake. Avkrysningen under betyr at du vil at tjenesten skal starte med en gang, og vet at du fortsatt
             kan angre innen 14 dager. Selger er Surf Labs AS, org.nr. 927 669 277, Frøyerhagen 8, 4328 Sandnes,
-            support@stufapp.net. Betaling, kvittering og mva håndteres av Sold through Link, LLC, et Stripe-selskap.
+            support@stufapp.net, telefon +47 470 11 554. Betaling, kvittering og mva håndteres av Sold through Link, LLC, et Stripe-selskap.
           </SmallPrint>
         )}
         <StartNow>
@@ -305,7 +305,7 @@ export default function Sync({ onConnect, onRemoteChanges }) {
         </Actions>
         <SmallPrint>
           Sold and delivered by Surf Labs AS, organisation number 927 669 277, Frøyerhagen 8, 4328 Sandnes, Norway,
-          support@stufapp.net. Payment, receipt and tax are handled by Sold through Link, LLC,
+          support@stufapp.net, +47 470 11 554. Payment, receipt and tax are handled by Sold through Link, LLC,
           a Stripe company, so its name appears on your receipt and card statement.
         </SmallPrint>
       </Container>
