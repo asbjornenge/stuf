@@ -717,3 +717,5 @@ a {
 .guide table { border-collapse: collapse; font-size: 0.9375rem; color: var(--text-secondary); }
 .guide th, .guide td { text-align: left; vertical-align: top; padding: 0.625rem 0.75rem; border-bottom: 1px solid #444; min-width: 10rem; }
 .guide th { color: var(--text); }
+.ai-ready-inner .ai-ready-more { margin: -1.5rem 0 2.5rem; }
+.ai-ready-more a { color: var(--blue); }
