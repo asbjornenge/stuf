@@ -20,7 +20,7 @@ class PaymentError extends Error {
   }
 }
 
-// With Managed Payments Stripe is the seller and handles tax, but not in every
+// With Managed Payments Stripe handles the tax for our sales, but not in every
 // country, and its checkout cannot be limited to those. So we ask first.
 export const checkoutCountries = () => (STRIPE_MANAGED_PAYMENTS ? [...COVERED_COUNTRIES] : null);
 

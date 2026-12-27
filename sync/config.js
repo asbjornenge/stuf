@@ -10,7 +10,8 @@ export const PAYMENTS_ENABLED = config('PAYMENTS_ENABLED', 'false') === 'true';
 export const STRIPE_SECRET_KEY = config('STRIPE_SECRET_KEY', '');
 export const STRIPE_PRICE_ID = config('STRIPE_PRICE_ID', '');
 export const STRIPE_WEBHOOK_SECRET = config('STRIPE_WEBHOOK_SECRET', '');
-// Let Stripe be the seller and handle tax (Managed Payments). The prices must
+// Let Stripe handle payment, receipt and tax (Managed Payments). We are still
+// the seller; Link, a Stripe company, only counts as one for the tax. The prices must
 // include tax, and the products need an eligible tax code.
 export const STRIPE_MANAGED_PAYMENTS = config('STRIPE_MANAGED_PAYMENTS', 'false') === 'true';
 // One-time price for a prepaid key. Keys are for sale when both of these are
