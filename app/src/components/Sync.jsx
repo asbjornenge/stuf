@@ -52,6 +52,15 @@ function QRScanner({ onScan, onError }) {
   return <ScannerContainer id="qr-reader" />;
 }
 
+function HomeScreenHint() {
+  return (
+    <NotificationStatus style={{ color: '#aaa' }}>
+      Want reminders on this iPhone or iPad? Tap Share, then “Add to Home Screen”, and open stꝋf from there. It starts
+      out empty: choose Add Device here, and Join via Invite there.
+    </NotificationStatus>
+  );
+}
+
 export default function Sync({ onConnect, onRemoteChanges }) {
   const [view, setView] = useState('main');
   const [pairInput, setPairInput] = useState('');
@@ -66,7 +75,13 @@ export default function Sync({ onConnect, onRemoteChanges }) {
   const [synced, setSynced] = useState(isSyncing());
   const [spaceInfo, setSpaceInfo] = useState(null);
   const [pushStatus, setPushStatus] = useState(() => {
-    if (typeof Notification === 'undefined' || !('PushManager' in window)) return 'unsupported';
+    if (typeof Notification === 'undefined' || !('PushManager' in window)) {
+      // iPhone and iPad only allow notifications from the home screen.
+      const apple = /iPhone|iPad|iPod/.test(navigator.userAgent)
+        || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      const installed = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+      return apple && !installed ? 'homescreen' : 'unsupported';
+    }
     return Notification.permission;
   });
 
@@ -212,8 +227,9 @@ export default function Sync({ onConnect, onRemoteChanges }) {
             <ActionButton onClick={() => onConnect?.()}>Done</ActionButton>
           </Actions>
         )}
-        {(pushStatus === 'denied' || pushStatus === 'unsupported') && (
+        {['denied', 'unsupported', 'homescreen'].includes(pushStatus) && (
           <Actions>
+            {pushStatus === 'homescreen' && <HomeScreenHint />}
             <ActionButton onClick={() => onConnect?.()}>Done</ActionButton>
           </Actions>
         )}
@@ -309,6 +325,7 @@ export default function Sync({ onConnect, onRemoteChanges }) {
           {pushStatus === 'granted' && (
             <NotificationStatus>Notifications enabled</NotificationStatus>
           )}
+          {pushStatus === 'homescreen' && <HomeScreenHint />}
           {pushStatus === 'denied' && (
             <NotificationStatus style={{ color: '#ff453a' }}>Notifications blocked (change in system settings)</NotificationStatus>
           )}

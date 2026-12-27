@@ -64,6 +64,20 @@ test('bad requests get an answer and do no harm', { skip }, async () => {
   assert.equal(server.exitCode, null);
 });
 
+test('only sends push messages to the services of browsers', { skip }, async () => {
+  const token = randomUUID();
+  const { body } = await call('/api/spaces', { body: {} });
+  await call('/api/pair', { body: { pairingToken: body.pairingToken, deviceToken: token } });
+  const subscribe = async (endpoint) =>
+    (await call('/api/push/subscribe', { token, body: { subscription: { endpoint, keys: { p256dh: 'p', auth: 'a' } } } })).status;
+  for (const good of ['https://fcm.googleapis.com/fcm/send/x', 'https://web.push.apple.com/x', 'https://updates.push.services.mozilla.com/wpush/v2/x', 'https://wns2-par02p.notify.windows.com/w/x', 'https://jmt17.google.com/fcm/send/x']) {
+    assert.equal(await subscribe(good), 200, good);
+  }
+  for (const bad of ['https://localhost/x', 'http://fcm.googleapis.com/x', 'https://10.0.0.1/x', 'https://fcm.googleapis.com.evil.test/x', 'https://evilpush.apple.com/x', 'https://fcm.googleapis.com:8443/x', 'https://a@fcm.googleapis.com/x', 'nonsense', null]) {
+    assert.equal(await subscribe(bad), 400, String(bad));
+  }
+});
+
 test('survives losing its database connections', { skip }, async () => {
   const token = randomUUID();
   const { body } = await call('/api/spaces', { body: {} });

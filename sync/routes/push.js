@@ -3,6 +3,21 @@ import { findDevice, storePushSubscription, storeReminder, deleteReminder, getSe
 
 const router = Router();
 
+// The browsers' own push services. The address comes from the client and we are
+// the ones who call it, so nothing else will do.
+const PUSH_SERVICE = /^(fcm\.googleapis\.com|jmt17\.google\.com|updates\.push\.services\.mozilla\.com|([a-z0-9-]+\.)*push\.apple\.com|([a-z0-9-]+\.)+notify\.windows\.com)$/;
+
+function isPushSubscription(subscription) {
+  try {
+    const { endpoint, keys } = subscription;
+    const url = new URL(endpoint);
+    return url.protocol === 'https:' && !url.port && !url.username && PUSH_SERVICE.test(url.hostname)
+      && endpoint.length < 1000 && typeof keys.p256dh === 'string' && typeof keys.auth === 'string';
+  } catch {
+    return false;
+  }
+}
+
 const MAX_TIME = 2 ** 31 - 1; // seconds, what the column holds (year 2038)
 
 async function requireDevice(req, res, next) {
@@ -26,7 +41,7 @@ router.get('/vapid-key', async (req, res) => {
 // Store push subscription
 router.post('/subscribe', async (req, res) => {
   const { subscription } = req.body;
-  if (!subscription || !subscription.endpoint || !subscription.keys) {
+  if (!isPushSubscription(subscription)) {
     return res.status(400).json({ error: 'Invalid subscription' });
   }
   await storePushSubscription(req.device.space_id, req.device.id, subscription);

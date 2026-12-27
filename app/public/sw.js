@@ -5,6 +5,7 @@ const APP_SHELL = [
   '/icon-192.png',
   '/icon-512.png',
   '/icon.svg',
+  '/badge.png',
   '/noto-sans-latin-ext.woff2',
 ];
 
@@ -97,7 +98,7 @@ async function showReminder(data) {
   const options = {
     body: (data.titleEncrypted && await decryptTitle(data.titleEncrypted)) || data.body || 'A task needs your attention',
     icon: '/icon-192.png',
-    badge: '/icon-192.png',
+    badge: '/badge.png', // Android shows only its shape, in one colour
     tag: data.taskId || 'stuf-reminder',
     data: { taskId: data.taskId },
   };
