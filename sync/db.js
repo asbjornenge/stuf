@@ -242,14 +242,14 @@ async function revokeByTokenHash(tokenHash) {
     );
     const keepSpace = Boolean(key.extended_space_id) || extensions.length > 0;
     await client.query(
-      "UPDATE spaces SET subscription_status = 'revoked', active = $1 WHERE id = $2",
+      "UPDATE spaces SET subscription_status = 'revoked', active = $1, ended_at = CASE WHEN $1 THEN NULL ELSE now() END WHERE id = $2",
       [!key.extended_space_id && keepSpace, key.id]
     );
     if (keepSpace) {
       await client.query('UPDATE spaces SET expires_at = expires_at - $1::integer * 86400 WHERE id = $2', [key.prepaid_days, target]);
       // Nothing paid for the space any more: its own token was revoked earlier.
       if (key.extended_space_id && extensions.length === 0) {
-        await client.query("UPDATE spaces SET active = false WHERE id = $1 AND subscription_status = 'revoked'", [target]);
+        await client.query("UPDATE spaces SET active = false, ended_at = now() WHERE id = $1 AND subscription_status = 'revoked'", [target]);
       }
     }
     await client.query('COMMIT');
@@ -281,6 +281,48 @@ export async function createPurchasedKey({ token, sessionId, paymentIntent, days
 export async function revokePurchasedKey(paymentIntent) {
   const { rows } = await pool.query('SELECT prepaid_token_hash FROM spaces WHERE payment_intent = $1', [paymentIntent]);
   for (const row of rows) await revokeByTokenHash(row.prepaid_token_hash);
+}
+
+// --- Deleting what is left when sync has ended ---
+
+// Spaces whose paid sync ended more than a year ago. Only spaces that were
+// paid for: self-hosted ones and those from before payments have no end, and an
+// unused token has not begun.
+const LONG_ENDED = `
+  SELECT id FROM spaces
+  WHERE (stripe_subscription_id IS NOT NULL OR redeemed_at IS NOT NULL OR subscription_status = 'revoked')
+    AND extended_space_id IS NULL
+    AND CASE
+      WHEN NOT active THEN ended_at < now() - interval '12 months'
+      WHEN expires_at IS NOT NULL THEN to_timestamp(expires_at) < now() - interval '12 months'
+      ELSE false
+    END`;
+
+export async function deleteLongEndedSpaces() {
+  const { rows } = await pool.query(LONG_ENDED);
+  for (const { id } of rows) {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      // Look again under lock: it may have been renewed this very moment.
+      const still = await client.query(`${LONG_ENDED} AND id = $1 FOR UPDATE`, [id]);
+      if (still.rows.length === 1) {
+        for (const table of ['push_subscriptions', 'reminders', 'changes', 'invites', 'config', 'devices']) {
+          await client.query(`DELETE FROM ${table} WHERE space_id = $1`, [id]);
+        }
+        await client.query('UPDATE checkout_claims SET space_id = NULL WHERE space_id = $1', [id]);
+        await client.query('UPDATE spaces SET extended_space_id = NULL, active = false WHERE extended_space_id = $1', [id]);
+        await client.query('DELETE FROM spaces WHERE id = $1', [id]);
+      }
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+  return rows.map(r => r.id);
 }
 
 // --- Withdrawals ---
@@ -700,7 +742,7 @@ export async function renewSpace(spaceId, customerId, subscriptionId) {
     // The subscription takes over from any prepaid period.
     await client.query(
       `UPDATE spaces SET stripe_customer_id = $1, stripe_subscription_id = $2,
-         subscription_status = 'active', active = true, expires_at = NULL
+         subscription_status = 'active', active = true, expires_at = NULL, ended_at = NULL
        WHERE id = $3`,
       [customerId, subscriptionId, spaceId]
     );
@@ -727,7 +769,9 @@ export async function setSubscriptionStatus(spaceId, status) {
   // the subscription. Keep syncing until then.
   const active = status === 'active' || status === 'past_due';
   await pool.query(
-    'UPDATE spaces SET subscription_status = $1, active = $2 WHERE id = $3',
+    `UPDATE spaces SET subscription_status = $1, active = $2,
+       ended_at = CASE WHEN $2 THEN NULL ELSE COALESCE(ended_at, now()) END
+     WHERE id = $3`,
     [status, active, spaceId]
   );
 }

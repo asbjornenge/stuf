@@ -2,6 +2,7 @@ import * as Sentry from '@sentry/node';
 import webpush from 'web-push';
 import { VAPID_CONTACT, COMPACT_AFTER_DAYS } from './config.js';
 import { getDueReminders, markReminderSent, getPushSubscriptionsForSpace, deletePushSubscription, getServerConfig, getSpacesWithSnapshot, compactChanges } from './db.js';
+import { deleteLongEndedSpaces } from './db.js';
 import { finishWithdrawals } from './withdrawals.js';
 
 // Compaction: once a day, delete changes that are already contained in a
@@ -72,7 +73,19 @@ async function sendDueReminders() {
   }
 }
 
+async function deleteEnded() {
+  try {
+    const deleted = await deleteLongEndedSpaces();
+    if (deleted.length > 0) console.log(`Deleted ${deleted.length} space(s) whose sync ended over a year ago: ${deleted.join(', ')}`);
+  } catch (err) {
+    console.warn('Deleting ended spaces failed:', err.message);
+    Sentry.captureException(err, { tags: { context: 'delete-ended' } });
+  }
+}
+
 export async function startScheduler() {
+  setTimeout(deleteEnded, 60 * 1000);
+  setInterval(deleteEnded, 24 * 60 * 60 * 1000);
   setInterval(() => finishWithdrawals().catch(err => console.warn('Withdrawals:', err.message)), 60000);
   startCompaction();
   const vapidPublic = await getServerConfig('vapid_public_key');

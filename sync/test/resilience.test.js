@@ -92,3 +92,39 @@ test('survives losing its database connections', { skip }, async () => {
   assert.equal(server.exitCode, null, 'the server went down');
   assert.equal((await call('/api/space-info', { token })).status, 200);
 });
+
+test('deletes a space a year after its paid sync ended, and nothing else', { skip }, async () => {
+  const db = new pg.Client(DATABASE_URL);
+  await db.connect();
+  const cases = {
+    'canceled long ago': ["stripe_subscription_id, active, subscription_status, ended_at", "'sub_a', false, 'canceled', now() - interval '13 months'"],
+    'prepaid, ran out long ago': ['prepaid_token_hash, redeemed_at, expires_at', "'h1', 1, extract(epoch FROM now() - interval '13 months')::int"],
+    'canceled lately': ["stripe_subscription_id, active, subscription_status, ended_at", "'sub_b', false, 'canceled', now() - interval '11 months'"],
+    'prepaid, ran out lately': ['prepaid_token_hash, redeemed_at, expires_at', "'h2', 1, extract(epoch FROM now() - interval '11 months')::int"],
+    'paying': ['stripe_subscription_id, active, created_at', "'sub_c', true, 1"],
+    'never sold token': ['prepaid_token_hash, created_at', "'h3', 1"],
+    'from before payments': ['created_at', '1'],
+    'inactive, end unknown': ['stripe_subscription_id, active', "'sub_d', false"],
+  };
+  const ids = {};
+  for (const [name, [columns, values]] of Object.entries(cases)) {
+    ids[name] = (await db.query(`INSERT INTO spaces (${columns}) VALUES (${values}) RETURNING id`)).rows[0].id;
+    await db.query("INSERT INTO devices (space_id, token_hash) VALUES ($1, $2)", [ids[name], randomUUID()]);
+    await db.query("INSERT INTO changes (space_id, data) VALUES ($1, 'x')", [ids[name]]);
+    await db.query("INSERT INTO config (space_id, key, value) VALUES ($1, 'snapshot', 'x')", [ids[name]]);
+    await db.query("INSERT INTO reminders (space_id, task_id, notify_at) VALUES ($1, 't', 1)", [ids[name]]);
+  }
+  await db.query("INSERT INTO checkout_claims (subscription_id, space_id) VALUES ('sub_a', $1)", [ids['canceled long ago']]);
+
+  process.env.DATABASE_URL = DATABASE_URL;
+  const { deleteLongEndedSpaces, closeDB } = await import('../db.js');
+  const deleted = await deleteLongEndedSpaces();
+  await closeDB();
+  assert.deepEqual(deleted.sort(), [ids['canceled long ago'], ids['prepaid, ran out long ago']].sort());
+  for (const [name, id] of Object.entries(ids)) {
+    const left = (await db.query('SELECT (SELECT count(*) FROM spaces WHERE id = $1) + (SELECT count(*) FROM changes WHERE space_id = $1) AS n', [id])).rows[0].n;
+    assert.equal(Number(left), deleted.includes(id) ? 0 : 2, name);
+  }
+  assert.equal((await db.query("SELECT space_id FROM checkout_claims WHERE subscription_id = 'sub_a'")).rows[0].space_id, null);
+  await db.end();
+});

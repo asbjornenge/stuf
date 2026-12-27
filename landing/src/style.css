@@ -710,3 +710,10 @@ a {
 .buy-check input { margin-top: 0.25rem; width: 1.125rem; height: 1.125rem; flex-shrink: 0; accent-color: var(--coral); }
 .buy-local { border-left: 3px solid var(--coral); padding-left: 1rem; margin-bottom: 1.25rem; font-size: 0.9375rem; }
 .buy .buy-local a { color: var(--blue); }
+.guide h3 { font-size: 1.0625rem; margin: 1.5rem 0 0.5rem; }
+.guide li { color: var(--text-secondary); }
+.guide strong { color: var(--text); }
+.guide .table { overflow-x: auto; margin-bottom: 1rem; }
+.guide table { border-collapse: collapse; font-size: 0.9375rem; color: var(--text-secondary); }
+.guide th, .guide td { text-align: left; vertical-align: top; padding: 0.625rem 0.75rem; border-bottom: 1px solid #444; min-width: 10rem; }
+.guide th { color: var(--text); }

@@ -58,7 +58,8 @@ router.post('/', async (req, res) => {
     : await createSpace(name);
 
   // null when the space already has a device, i.e. the payment is used up
-  const pairingToken = await initPairing(spaceId);
+  // or when the space has since been deleted
+  const pairingToken = spaceId && await initPairing(spaceId);
   if (!pairingToken) {
     return res.status(409).json({ error: 'This payment has already been used' });
   }

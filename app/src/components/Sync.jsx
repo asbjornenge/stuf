@@ -296,6 +296,10 @@ export default function Sync({ onConnect, onRemoteChanges }) {
           />
           <span>Start right away. I know I can still change my mind within 14 days and get all my money back.</span>
         </StartNow>
+        <SmallPrint>
+          By continuing you accept the <a href="https://stufapp.net/terms/" target="_blank" rel="noopener">terms</a>. The{' '}
+          <a href="https://stufapp.net/privacy/" target="_blank" rel="noopener">privacy notice</a> says what we keep about you.
+        </SmallPrint>
         {error && <ErrorText>{error}</ErrorText>}
         <Actions>
           <ActionButton disabled={!buying.country || !buying.startNow} onClick={() => startCheckout(buying.renewing, buying.country, true)}>
