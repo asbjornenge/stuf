@@ -1,6 +1,6 @@
 # stuf: terms
 
-DRAFT, 26 December 2026. Not in force. **[Square brackets]** are open questions.
+In force from 27 December 2026.
 
 These terms apply between you and Surf Labs AS, organisation number 927 669 277, Frøyerhagen 8, 4328 Sandnes, Norway ("we"). You reach us at support@stufapp.net or +47 470 11 554.
 
@@ -41,9 +41,9 @@ Do not use sync to break the law, to share notes by link that harm others, or in
 
 We work to keep sync running, but cannot promise that it always does. The app works without it, and sends your changes when it is back. If sync is down or faulty for a longer time, write to us, and we fix it or refund you for the time you did not get what you paid for.
 
-**[We are responsible for direct loss caused by our negligence, up to what you have paid in the last 12 months. The limit does not apply to intent or gross negligence, or where the law does not allow it.]**
+We are responsible for direct loss caused by our negligence, up to what you have paid in the last 12 months. The limit does not apply to intent or gross negligence, or where the law does not allow it.
 
-If we close the service, we tell you at least **[90 days]** before, and refund the time you have left. You can keep using the app, or run the server yourself.
+If we close the service, we tell you at least 90 days before, and refund the time you have left. You can keep using the app, or run the server yourself.
 
 ## Law
 

@@ -1,6 +1,6 @@
 # stuf: privacy notice
 
-DRAFT, 26 December 2026. Not in force. **[Square brackets]** are open questions.
+In force from 27 December 2026.
 
 stuf is run by Surf Labs AS, organisation number 927 669 277, Frøyerhagen 8, 4328 Sandnes, Norway. We are the controller of the personal data described here. You reach us at support@stufapp.net or +47 470 11 554.
 
@@ -14,7 +14,7 @@ stuf is run by Surf Labs AS, organisation number 927 669 277, Frøyerhagen 8, 43
 
 Tasks, settings and the encryption key are stored in your browser on your device. If you clear the browser's data, they are gone.
 
-If the app fails, it sends a technical error report to our own error log: the error, your browser and operating system, the address of the page and your network address. **We do not put the contents of your tasks in these reports.** Ground: our legitimate interest in finding and fixing faults. Kept for **[90 days, once that limit is set up]**.
+If the app fails, it sends a technical error report to our own error log: the error, your browser and operating system, the address of the page and your network address. **We do not put the contents of your tasks in these reports.** Ground: our legitimate interest in finding and fixing faults. Kept as long as we need it to find and fix the fault.
 
 ## If you use sync
 
@@ -36,13 +36,13 @@ The ground is the agreement with you: we need this to deliver the sync you asked
 - **Stripe** takes the payment. Sold through Link, LLC, a Stripe company, handles the payment, the receipt and the tax, and is itself responsible for the data you give when you pay. We never see your card number. We can see your name, email address and country in Stripe.
 - **The maker of your browser** (Google, Apple, Mozilla or Microsoft) carries notifications to your device. They see that you get one and when, not the title of the task.
 - **Your AI provider**, if you connect an agent. The agent reads your tasks in the clear in order to help you, and what it reads is handled under the terms you have with that provider. An invitation shown in the agent's conversation contains your encryption key.
-- **Our servers** are our own, and stand in Norway. Traffic to them passes in part through Amazon Web Services in Stockholm, encrypted. **[Encrypted backups are stored with Amazon Web Services in Stockholm.]**
+- **Our servers** are our own, and stand in Norway. Traffic to them passes in part through Amazon Web Services in Stockholm, encrypted. Encrypted backups are kept on our own machines, and may also be stored with Amazon Web Services in Stockholm. Emails from us are sent through Amazon Web Services in Ireland.
 
 We do not sell personal data or share it with anyone else, unless the law requires it.
 
 ## How long we keep it
 
-- While your sync is active, and **[12 months]** after it ends, so that you can come back. Then it is deleted.
+- While your sync is active, and 12 months after it ends, so that you can come back. Then it is deleted.
 - Backups are encrypted, and deleted after 30 days.
 - What the accounting law requires us to keep about a sale, for five years.
 
