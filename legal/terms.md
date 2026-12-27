@@ -2,7 +2,7 @@
 
 DRAFT, 26 December 2026. Not in force. **[Square brackets]** are open questions.
 
-These terms apply between you and Surf Labs AS, organisation number 927 669 277, Frøyerhagen 8, 4328 Sandnes, Norway ("we"). You reach us at support@stufapp.net.
+These terms apply between you and Surf Labs AS, organisation number 927 669 277, Frøyerhagen 8, 4328 Sandnes, Norway ("we"). You reach us at support@stufapp.net or +47 470 11 554.
 
 ## The app
 

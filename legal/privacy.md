@@ -2,7 +2,7 @@
 
 DRAFT, 26 December 2026. Not in force. **[Square brackets]** are open questions.
 
-stuf is run by Surf Labs AS, organisation number 927 669 277, Frøyerhagen 8, 4328 Sandnes, Norway. We are the controller of the personal data described here. You reach us at support@stufapp.net.
+stuf is run by Surf Labs AS, organisation number 927 669 277, Frøyerhagen 8, 4328 Sandnes, Norway. We are the controller of the personal data described here. You reach us at support@stufapp.net or +47 470 11 554.
 
 ## In short
 
