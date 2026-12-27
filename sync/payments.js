@@ -31,6 +31,17 @@ function taxOptions(country) {
   return { managed_payments: { enabled: true } };
 }
 
+// Managed Payments is off unless each checkout asks for it, and without it we
+// would owe the tax ourselves. So never hand out a checkout that lacks it.
+async function createCheckout(params) {
+  const session = await stripe.checkout.sessions.create(params);
+  if (STRIPE_MANAGED_PAYMENTS && session.managed_payments?.enabled !== true) {
+    await stripe.checkout.sessions.expire(session.id).catch(() => {});
+    throw new Error(`Checkout ${session.id} was made without Managed Payments`);
+  }
+  return session;
+}
+
 // Sync starts at once, within the 14 days in which the buyer can change their
 // mind. The law wants them to have asked for that, so keep a record of it.
 function consent(startNow) {
@@ -52,7 +63,7 @@ function reportUncoveredSale(session) {
 
 export async function createCheckoutSession(successUrl, cancelUrl, { country, startNow } = {}) {
   if (!stripe) throw new Error('Payments not configured');
-  const session = await stripe.checkout.sessions.create({
+  return createCheckout({
     mode: 'subscription',
     line_items: [{ price: STRIPE_PRICE_ID, quantity: 1 }],
     ...taxOptions(country),
@@ -60,7 +71,6 @@ export async function createCheckoutSession(successUrl, cancelUrl, { country, st
     success_url: successUrl,
     cancel_url: cancelUrl,
   });
-  return session;
 }
 
 export async function verifyCheckoutSession(sessionId) {
@@ -158,7 +168,7 @@ export const keysForSale = () => Boolean(stripe && STRIPE_KEY_PRICE_ID && KEY_SE
 
 export async function createKeyCheckout({ country, startNow } = {}) {
   if (!keysForSale()) throw new PaymentError('Keys are not for sale right now.', 403);
-  return stripe.checkout.sessions.create({
+  return createCheckout({
     mode: 'payment',
     line_items: [{ price: STRIPE_KEY_PRICE_ID, quantity: 1 }],
     ...taxOptions(country),

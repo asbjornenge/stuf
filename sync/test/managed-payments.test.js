@@ -21,6 +21,7 @@ let created = null;
 let calls = [];
 let stripe, server, url, smtp;
 const mails = [];
+let managed = true; // what the fake Stripe answers
 let refuseMail = false;
 let refuseRefunds = false;
 
@@ -93,7 +94,7 @@ before(async () => {
     if (req.method === 'DELETE') return res.end('{}');
     if (req.method === 'POST') {
       created = new URLSearchParams(body);
-      return res.end(JSON.stringify({ id: 'cs_new', url: 'https://checkout.test' }));
+      return res.end(JSON.stringify({ id: 'cs_new', url: 'https://checkout.test', managed_payments: { enabled: managed } }));
     }
     const session = sessions.get(new URL(req.url, 'http://x').pathname.split('/').pop());
     if (!session) { res.statusCode = 404; return res.end('{"error":{"message":"No such session"}}'); }
@@ -298,4 +299,19 @@ test('a withdrawal counts and is finished later, though mail and Stripe are down
   for (let i = 0; i < 130 && !(mails.length && calls.some(c => c.includes('/v1/refunds'))); i++) await new Promise(r => setTimeout(r, 1000));
   assert.equal(mails.length, 1);
   assert.ok(calls.some(c => c.includes(session.payment_intent.id)));
+});
+
+test('never hands out a checkout where the tax would be ours', { skip }, async () => {
+  const buyKey = () => call('/api/keys/checkout', { body: { country: 'NO', startNow: true } });
+  const buySync = () => call('/api/spaces/checkout', { body: { successUrl: 'https://a.test', cancelUrl: 'https://b.test', country: 'NO', startNow: true } });
+  for (const buy of [buyKey, buySync]) {
+    assert.equal((await buy()).status, 200);
+    managed = false;
+    calls = [];
+    const refused = await buy();
+    managed = true;
+    assert.equal(refused.status, 500);
+    assert.equal(refused.body.sessionUrl, undefined);
+    assert.ok(calls.some(c => c.startsWith('POST /v1/checkout/sessions/cs_new/expire')));
+  }
 });
